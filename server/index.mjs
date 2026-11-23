@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { exec } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensurePng, imageFormat } from "../src/png-normalize.mjs";
@@ -369,11 +369,13 @@ function blockLicenseCharge(res, warning, body) {
  * Flat stage fee (archive / deploy kit / marketplace kit / optional Arweave upload).
  * Does not use the generation rate limit. Local mode does not charge.
  */
-function refundStage(paid) {
+function refundStage(paid, amount = null) {
   const charge = paid?.charge;
   if (!charge) return;
+  const toRefund = amount == null ? charge.amount : Math.min(charge.amount, Math.max(0, Math.trunc(amount)));
+  if (!(toRefund > 0)) return;
   try {
-    refundCredits(charge.wallet, charge.amount, { engine: charge.engine, note: `refund: ${charge.note}` });
+    refundCredits(charge.wallet, toRefund, { engine: charge.engine, note: `refund: ${charge.note}` });
   } catch (e) {
     console.error(`[credits] stage refund failed for ${charge.wallet}: ${e.message}`);
   }
@@ -391,14 +393,17 @@ function assertCanPayStage(stage, opts = {}) {
 
 function chargeStage(stage, opts = {}) {
   const quote = quoteStage(stage, opts);
-  if (!PUBLIC_MODE) return { quote, charge: null };
+  const minCredits = Number.isInteger(opts.minCredits) && opts.minCredits > 0 ? opts.minCredits : 0;
+  const credits = Math.max(quote.credits || 0, minCredits);
+  const finalQuote = credits === quote.credits ? quote : { ...quote, credits };
+  if (!PUBLIC_MODE) return { quote: finalQuote, charge: null };
   const wallet = currentWallet();
   if (!wallet) throw httpError(401, "Sign in with your wallet first", { code: "auth" });
-  if (!quote.credits) return { quote, charge: null };
+  if (!credits) return { quote: finalQuote, charge: null };
   const note = (opts.storage ?? opts.ipfs) && opts.zip === false ? "arweave upload" : String(stage).replaceAll("_", " ");
   const engine = `stage:${stage}`;
-  if (!deductCredits(wallet, quote.credits, { engine, note })) throw insufficient(wallet, quote.credits);
-  return { quote, charge: { wallet, amount: quote.credits, engine, note } };
+  if (!deductCredits(wallet, credits, { engine, note })) throw insufficient(wallet, credits);
+  return { quote: finalQuote, charge: { wallet, amount: credits, engine, note } };
 }
 
 /**
@@ -1211,20 +1216,39 @@ const MIME = {
   ".zip": "application/zip",
 };
 
-/** `width` (from `?w=`) asks for a thumbnail of a PNG; any other file, or a PNG we cannot read, is sent whole. */
+/** `width` (from `?w=`) asks for a thumbnail of a PNG; ZIPs and large files stream so large bundles never OOM the server. */
 function sendFile(res, filePath, { width = 0, cacheable = false } = {}) {
-  if (!existsSync(filePath) || !statSync(filePath).isFile()) return false;
+  if (!existsSync(filePath)) return false;
+  const st = statSync(filePath);
+  if (!st.isFile()) return false;
   const ext = extname(filePath).toLowerCase();
   if (width && ext === ".png") {
-    const thumb = cachedThumbnail(filePath, statSync(filePath), () => readFileSync(filePath), width);
+    const thumb = cachedThumbnail(filePath, st, () => readFileSync(filePath), width);
     if (thumb) {
       // The gallery URLs carry ?v=<mtime>, so a thumbnail may be kept by the browser; "private" because Cloudflare would otherwise cache a signed-in image.
       send(res, 200, thumb, "image/png", cacheable ? { "Cache-Control": "private, max-age=3600" } : {});
       return true;
     }
   }
-  const extra = ext === ".zip" ? { "Content-Disposition": `attachment; filename="${basename(filePath)}"`, "Content-Type": "application/zip" } : {};
-  send(res, 200, readFileSync(filePath), MIME[ext] || "application/octet-stream", extra);
+  const safeName = basename(filePath).replace(/["\\\r\n]/g, "_");
+  const isZip = ext === ".zip";
+  if (isZip || st.size > 5 * 1024 * 1024) {
+    res.writeHead(200, {
+      "Content-Type": MIME[ext] || "application/octet-stream",
+      "Content-Length": String(st.size),
+      "Cache-Control": "no-store",
+      ...(isZip ? { "Content-Disposition": `attachment; filename="${safeName}"` } : {}),
+    });
+    const stream = createReadStream(filePath);
+    stream.on("error", () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    res.on("close", () => stream.destroy());
+    stream.pipe(res);
+    return true;
+  }
+  send(res, 200, readFileSync(filePath), MIME[ext] || "application/octet-stream");
   return true;
 }
 
@@ -1538,14 +1562,14 @@ async function handleApi(req, res, url) {
   // export routes live in server/routes/export.mjs.
   if (
     await handleExportRoutes({
-      req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel,
+      req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel,
     })
   ) return;
 
   // layers routes live in server/routes/layers.mjs.
   if (
     await handleLayerRoutes({
-      req, res, url, pathname, P, assertCanPayStage, chargeStage, assertWalletDisk, forgetDiskUsage, baseStatus, loadPresetByFile, loadSeriesContext, readRawBody, rejectSecrets, safeSetName, toTrash,
+      req, res, url, pathname, P, assertCanPayStage, chargeStage, refundStage, assertWalletDisk, forgetDiskUsage, baseStatus, loadPresetByFile, loadSeriesContext, readRawBody, rejectSecrets, safeSetName, toTrash,
     })
   ) return;
 

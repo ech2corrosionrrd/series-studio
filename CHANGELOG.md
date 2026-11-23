@@ -9,6 +9,29 @@
 
 ## [Unreleased]
 
+### Хвиля F0 (P0) — безпека, білінг, стабільність пам’яті, мінт і devnet-репетиція (23.11.2026)
+
+- **F0-1 (TMA/B2B fail-closed):** `server/platform.mjs` прибрав неавтентифікований fallback на `POST /api/v1/generate/tma` (повертає 401 без ключа), додав `timingSafeEqual` і списання B2B-квоти (`recordB2bUsage`, 402 при вичерпанні) до генерації. `src/platform/partners.mjs` перевіряє `APP_ENV`/`ENVIRONMENT`/`NODE_ENV` і видаляє `STAGING_KEY` із SQLite в production.
+- **F0-2 (деплой і бекапи):** `deploy/series-lab/phase3.sh`, `install-backup.sh`, `upload.sh`, `setup-offsite.sh`, `docker-compose.yml` — `umask 077`, `root:root` (`0600`/`0700`) для `/opt/series-lab`, `lab.env`, `.env.series-lab`, `backup.env` і `backups/`; передача `lab.env` через `ssh` stdin без `/tmp`; запис S3-ключів у `rclone.conf` без аргументів CLI; `mem_limit: 1024m`.
+- **F0-3 (`compose` білінг і ліміт):** `server/routes/layers.mjs`, `server/index.mjs` — валідація `limit` (ціле >= 1, інакше `400 bad_limit`), резервування кредитів `compose` до старту воркера з поверненням різниці (`refundStage`) при зупинці/продовженні або помилці.
+- **F0-4 (Irys/Arweave захист):** `src/storage.mjs`, `server/routes/storage.mjs` — жорстка валідація `IRYS_MAX_PRICE_SOL`, mutex `withIrysFundLock` на поповнення, перевірка збігу RPC і мережі, rate-limit на `POST /api/storage/pin` і динамічний тариф у кредитах із `estimateIrysUpload`.
+- **F0-5 (потоковий ZIP і 402 до збірки):** `src/kit-zip.mjs`, `src/export-bundle.mjs`, `src/dataset.mjs`, `server/routes/export.mjs`, `server/index.mjs` — атомарний потоковий запис ZIP (`generateNodeStream` + `STORE` для зображень), потокова віддача `.zip`/великих файлів у `sendFile`, перевірка балансу `assertCanPayStage("archive")` до збірки ZIP.
+- **F0-6 (рідкість):** `src/rarity.mjs` виправив `roundPct` (відсотки 0–100% замість 100× завищення).
+- **F0-7 (Solana метадані в Deploy Kit):** `src/deploy-kit.mjs`, `src/launchpads.mjs` — узгоджені суцільні індекси `assets/<k>.json` ↔ `assets/<k>.<ext>` при `onlyKeep`/пропусках номерів і Genesis `#0`, коректний MIME `image/jpeg`.
+- **F0-8 (devnet-команди):** `server/ui/app-export.js`, `src/deploy-kit.mjs` — додано `--devnet` до `series upload` і `--rpc https://api.devnet.solana.com` до `series verify`/`mint`/`reveal` у devnet-режимі, прибрано дубль `mplx cm create --wizard`, додано крок запису адрес у `release.json -> deployed`.
+- **F0-9 (`series upload` стійкість):** `src/arweave-upload.mjs` — ізоляція `cache.json` між `devnet` і `mainnet` + перевірка `image_hash`, атомарне збереження `image_link` до завантаження JSON, retry/backoff для 429/5xx, урахування overhead DataItems, збереження додаткових `properties.files`, виявлення колізій імен і оцінка ціни в `--dry-run --keypair`.
+- **F0-10 (сценарій «Лише шари PNG»):** `server/routes/layers.mjs` нормалізує JPEG/WebP-базу через `ensurePng`; `server/ui/app-generate.js` синхронізує `#c-change`/`#c-extra` після «Створити риси з шарів».
+- **F0-11 (фільтр `onlyKeep`):** `src/export-bundle.mjs` виключає `redo`-кадри навіть при fallback без позначок `keep`; `server/ui/app-export.js` і `server/routes/kits.mjs` передають і застосовують `onlyKeep` (та `sellerFeeBasisPoints`, `namePrefix`) у Deploy Kit і Marketplace Kit.
+- **F0-12 (правдиві тексти та i18n):** оновлено підказки в `tips.mjs`, `uk.js`, `en.js`, `docs/HOSTING.md`, `docs/RELEASE.md`; прибрано дубль ключа `api.fileRequired` (`api.multipartFileRequired`); додано регресійний набір `test/f0-fixes.test.mjs`.
+
+### План виправлень після комплексного аудиту (23.11.2026)
+
+- `docs/FIX-PLAN.md`: консолідований план виправлень (хвилі F0–F4) за підсумками аудиту безпеки, білінгу, послідовності 9 вкладок, CLI-ланцюжка випуску, бекапів, тестів і документації; посилання додано в `docs/README.md` і `docs/NEXT-PLAN.md`.
+
+### Документ «Series Lab від А до Я»
+
+- `docs/A-TO-Z.md`: увесь проєкт простими словами для людини без знань про NFT, блокчейн і ШІ (поняття, 9 кроків на прикладі, шари й гібрид, випуск у Solana, кредити й ціни, безпека, межі продукту, словник). Рядок в індексі `docs/README.md`.
+
 ### Надійне завантаження ZIP-архівів (Content-Disposition та MIME)
 
 - `server/index.mjs`: `sendFile` додає заголовок `Content-Disposition: attachment; filename="..."` та `Content-Type: application/zip` для ZIP-файлів.

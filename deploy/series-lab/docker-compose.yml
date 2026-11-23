@@ -31,6 +31,7 @@ services:
       AUTH_URI: ${AUTH_URI:-https://lab.w3ir.io}
     expose:
       - "5344"
+    mem_limit: 1024m
     restart: unless-stopped
     logging: *default-logging
     healthcheck:

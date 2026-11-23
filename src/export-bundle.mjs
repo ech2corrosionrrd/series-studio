@@ -41,6 +41,7 @@ import {
   buildChainReadme,
 } from "./archive-package.mjs";
 import { chainForProfile } from "./deploy-kit.mjs";
+import { writeZipToFile } from "./kit-zip.mjs";
 import { GENESIS_EDITION, displayEdition, hasGenesis, isGenesisRecipe, withoutGenesis } from "./genesis.mjs";
 
 // PNG, GIF and video are already compressed: DEFLATE spends the time and saves next to nothing (BETA-REVIEW R16)
@@ -226,6 +227,11 @@ function selectGeneratedRecipes(recipes, marks, onlyKeep, imageEditionSet) {
     .map(([k]) => Number(k))
     .filter((n) => Number.isInteger(n) && n > 0);
   const keepSet = new Set(keepKeys);
+  const redoKeys = Object.entries(marks || {})
+    .filter(([, v]) => v === "redo")
+    .map(([k]) => Number(k))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const redoSet = new Set(redoKeys);
 
   if (onlyKeep) {
     if (keepSet.size > 0) {
@@ -242,7 +248,7 @@ function selectGeneratedRecipes(recipes, marks, onlyKeep, imageEditionSet) {
       const unmarked = recipes.filter((r) => imageEditionSet.has(r.edition) && !keepSet.has(r.edition)).length;
       return { recipes: selected, fallback: null, error: null, unmarked };
     }
-    const withImg = recipes.filter((r) => imageEditionSet.has(r.edition));
+    const withImg = recipes.filter((r) => imageEditionSet.has(r.edition) && !redoSet.has(r.edition));
     if (withImg.length) {
       return { recipes: withImg, fallback: "all_with_images", error: null };
     }
@@ -687,12 +693,10 @@ export async function buildBundleZip(params) {
     `${String(archive?.presetId || "series").replace(/[^a-zA-Z0-9_-]/g, "")}-${set || "set"}-${Date.now().toString(36)}`;
   const file = `${id}-${format}.zip`;
   const abs = join(bundlesDir, file);
-  const content = await zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
-  writeFileSync(abs, content);
+  // Drop auxiliary references to image buffers before streaming the ZIP so GC can reclaim memory.
+  imageRecords.length = 0;
+  packed.length = 0;
+  await writeZipToFile(zip, abs);
 
   return {
     ok: true,

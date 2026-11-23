@@ -114,7 +114,7 @@ export async function handleKitRoutes(ctx) {
     const locale = resolveLocale(req, body);
     const choice = deployChainChoice(body.chain, body.legacy === true);
     const profileKey = body.profile || (choice.chain === "solana" ? "magiceden" : choice.chain === "bitcoin" ? "ordinalsbot" : "opensea");
-    const onlyKeep = body.onlyKeep === undefined ? false : Boolean(body.onlyKeep);
+    const onlyKeep = body.onlyKeep !== false;
     const relArchive = releaseArchive(loaded.archive, loaded.preset, setDir);
     const loadedItems = readBundleItems({
       archive: relArchive,

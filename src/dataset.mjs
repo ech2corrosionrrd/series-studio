@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 import { findEditionMedia, listImageEditions } from "./export-bundle.mjs";
+import { writeZipToFile } from "./kit-zip.mjs";
 
 /**
  * Builds training captions for recipes to train LoRA / fine-tuned models.
@@ -133,7 +134,10 @@ export async function exportDatasetZip(params) {
   // Filter recipes based on image availability and keep marks
   let filtered = allRecipes.filter((r) => imageEditions.has(Number(r.edition)));
   if (onlyKeep && marks && Object.keys(marks).length > 0) {
-    filtered = filtered.filter((r) => marks[r.edition]?.mark === "keep");
+    filtered = filtered.filter((r) => {
+      const m = marks[r.edition] ?? marks[String(r.edition)];
+      return m === "keep" || m?.mark === "keep";
+    });
   }
 
   if (filtered.length === 0) {
@@ -156,7 +160,7 @@ export async function exportDatasetZip(params) {
     const imgBuf = fs.readFileSync(media.imagePath);
     const captionText = captionMap.get(ed) || triggerWord || `edition_${ed}`;
 
-    datasetFolder.file(`${ed}.${imgExt}`, imgBuf);
+    datasetFolder.file(`${ed}.${imgExt}`, imgBuf, { compression: "STORE" });
     datasetFolder.file(`${ed}.txt`, captionText + "\n");
     includedCount++;
   }
@@ -180,16 +184,15 @@ export async function exportDatasetZip(params) {
 
   zip.file("dataset-info.json", JSON.stringify(datasetInfo, null, 2) + "\n");
 
-  const zipBuffer = await zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
-
+  let zipBuffer = null;
   if (opts.outPath) {
-    const dir = path.dirname(opts.outPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(opts.outPath, zipBuffer);
+    await writeZipToFile(zip, opts.outPath);
+  } else {
+    zipBuffer = await zip.generateAsync({
+      type: "nodebuffer",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 },
+    });
   }
 
   return {

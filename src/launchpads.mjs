@@ -121,9 +121,13 @@ export function formatForLaunchpad(recipe, profileKey = "opensea", opts = {}, tr
   }
   const isZeroIndex = Boolean(opts.zeroIndexed || opts.zeroIndex);
   const edNum = Number(recipe.edition ?? 1);
-  const displayEd = displayEdition(edNum, { zeroIndexed: isZeroIndex, genesis: Boolean(opts.genesis) });
+  const displayEd =
+    Number.isInteger(opts.displayEditionOverride) && opts.displayEditionOverride >= 0
+      ? opts.displayEditionOverride
+      : displayEdition(edNum, { zeroIndexed: isZeroIndex, genesis: Boolean(opts.genesis) });
 
-  const image = buildImageUri(displayEd, opts.imageUriPrefix || opts.imagePrefix || "");
+  const imageExt = opts.imageExt || ".png";
+  const image = buildImageUri(displayEd, opts.imageUriPrefix || opts.imagePrefix || "", imageExt);
   const namePrefix = opts.namePrefix || profile.defaultNamePrefix;
   const symbol = opts.symbol || profile.defaultSymbol;
   const description = opts.description || "";

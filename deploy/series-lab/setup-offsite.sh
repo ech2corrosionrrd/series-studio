@@ -11,6 +11,7 @@
 # Cloudflare R2). Avoid OAuth remotes (Proton, Drive): the token expires and the backup dies
 # silently. Idempotent. A remote that fails the check is DELETED, never left half-working.
 set -euo pipefail
+umask 077
 
 BASE=${SERIES_LAB_BASE:-/opt/series-lab}
 ENV_FILE=${BACKUP_ENV:-$BASE/backup.env}
@@ -49,8 +50,21 @@ fi
 
 echo "== 2/4 remote '$REMOTE'"
 "$RCLONE" config delete "$REMOTE" 2>/dev/null || true
-"$RCLONE" config create "$REMOTE" s3 provider="$PROVIDER" endpoint="$ENDPOINT" \
-  ${REGION:+region="$REGION"} ${NO_CHECK_BUCKET:+no_check_bucket=true} access_key_id="$AKEY" secret_access_key="$SKEY" >/dev/null
+RCLONE_CONF=$("$RCLONE" config file | tail -n 1)
+mkdir -p "$(dirname "$RCLONE_CONF")"
+touch "$RCLONE_CONF"
+chmod 600 "$RCLONE_CONF"
+# Write credentials directly to 0600 rclone.conf so keys never appear in CLI argv / ps.
+{
+  printf '\n[%s]\n' "$REMOTE"
+  printf 'type = s3\n'
+  printf 'provider = %s\n' "$PROVIDER"
+  printf 'endpoint = %s\n' "$ENDPOINT"
+  [ -n "$REGION" ] && printf 'region = %s\n' "$REGION"
+  [ -n "$NO_CHECK_BUCKET" ] && printf 'no_check_bucket = true\n'
+  printf 'access_key_id = %s\n' "$AKEY"
+  printf 'secret_access_key = %s\n' "$SKEY"
+} >> "$RCLONE_CONF"
 unset AKEY SKEY
 # lsf of the bucket itself: works for a key scoped to one bucket, which may not list all buckets
 if ! "$RCLONE" lsf "$REMOTE:$BUCKET" --max-depth 1 >/dev/null 2>&1 && ! "$RCLONE" lsd "$REMOTE:" --max-depth 1 >/dev/null 2>&1; then

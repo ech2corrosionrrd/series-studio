@@ -1185,10 +1185,10 @@ function deployCommandsText() {
     `series verify release.json${devnet ? ` --rpc ${rpc}` : ""}`,
     "",
     `# ${t("deploy.commands.c.mint")}`,
-    `series mint release.json --keypair <${t("deploy.commands.minterPh")}>`,
+    `series mint release.json --keypair <${t("deploy.commands.minterPh")}>${devnet ? ` --rpc ${rpc}` : ""}`,
     "",
     `# ${t("deploy.commands.c.reveal")}`,
-    `series reveal . --keypair <${t("deploy.commands.authorityPh")}>`,
+    `series reveal . --keypair <${t("deploy.commands.authorityPh")}>${devnet ? ` --rpc ${rpc}` : ""}`,
   ];
   return lines.join("\n");
 }
@@ -1261,6 +1261,9 @@ export function setupKits() {
           symbol: $("d-symbol")?.value || "LAB",
           description: $("d-desc")?.value || "",
           allowlist: ($("d-chain")?.value === "evm" || $("d-chain")?.value === "bitcoin") ? "" : ($("d-allowlist")?.value || ""),
+          onlyKeep: $("x-onlyKeep") ? Boolean($("x-onlyKeep").checked) : true,
+          sellerFeeBasisPoints: Number($("x-fee")?.value ?? 500),
+          namePrefix: $("x-namePrefix")?.value || undefined,
           locale: getLocale(),
           includeHolderLicence: Boolean($("d-holder-on")?.checked),
           holderLicence: $("d-holder")?.value || "",
@@ -1304,6 +1307,7 @@ export function setupKits() {
           chain: $("m-chain")?.value || "solana",
           name: $("m-name")?.value || "",
           description: $("m-desc")?.value || "",
+          onlyKeep: $("x-onlyKeep") ? Boolean($("x-onlyKeep").checked) : true,
           locale: getLocale(),
         }),
       });

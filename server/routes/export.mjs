@@ -19,7 +19,7 @@ const setImageBytes = (dir) => {
 };
 
 export async function handleExportRoutes(ctx) {
-  const { req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel } = ctx;
+  const { req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -183,6 +183,7 @@ export async function handleExportRoutes(ctx) {
       authorship: body.authorship && typeof body.authorship === "object" ? body.authorship : null,
     };
     try {
+      assertCanPayStage("archive", { zip: true, storage: false });
       const result = await buildBundleZip({
         archive: releaseArchive(archive, preset, setDir),
         preset,
@@ -239,7 +240,7 @@ export async function handleExportRoutes(ctx) {
 
   if (pathname === "/api/preflight" && req.method === "POST") {
     const body = await readBody(req);
-    if (rejectSecrets(res, body)) return;
+    if (rejectSecrets(res, body)) return true;
     const archiveName = body.archive || body.file;
     const profileKey = body.profile || (body.format === "metaplex" ? "magiceden" : body.format === "ordinals" ? "ordinalsbot" : "opensea");
     const profile = LAUNCHPAD_PROFILES[profileKey] || LAUNCHPAD_PROFILES.opensea;

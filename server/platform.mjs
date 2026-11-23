@@ -5,6 +5,7 @@
  *
  * `handlePlatform(req, res, url)` returns true when it answered the request.
  */
+import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { openDb } from "../src/platform/db.mjs";
 import { PACKAGES, completeWalletSignIn, getBalance, normalizeWallet, recordReferral, resolveReferrer, welcomeOffer } from "../src/platform/billing.mjs";
@@ -102,10 +103,16 @@ function secureCookies() {
   return !(h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]");
 }
 
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ""), "utf8");
+  const bb = Buffer.from(String(b || ""), "utf8");
+  return ba.length > 0 && ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
 function requireKey(req, header, expected, missingStatus = 503, missingDetail = "generator not configured") {
   if (!expected) throw new HttpError(missingStatus, missingDetail);
   const got = String(req.headers[header] || "").trim();
-  if (!got || got.length !== expected.length || !Buffer.from(got).equals(Buffer.from(expected))) {
+  if (!safeEqual(got, expected)) {
     throw new HttpError(401, `invalid or missing ${header.replace(/(^|-)([a-z])/g, (_, d, c) => d + c.toUpperCase())}`);
   }
 }
@@ -123,12 +130,11 @@ function requireTmaAuth(req) {
   const tmaKey = process.env.TMA_API_KEY || process.env.GREMLIN_API_KEY || "";
   const tma = String(req.headers["x-tma-key"] || "").trim();
   const b2b = String(req.headers["x-w3ir-b2b-key"] || "").trim();
-  if (tmaKey && tma && tma.length === tmaKey.length && Buffer.from(tma).equals(Buffer.from(tmaKey))) return;
+  if (tmaKey && tma && safeEqual(tma, tmaKey)) return { kind: "tma", key: null };
   if (b2b) {
-    requireB2bClient(req);
-    return;
+    const { key } = requireB2bClient(req);
+    return { kind: "b2b", key };
   }
-  if (!tmaKey && !b2b) return; // dev fallback
   throw new HttpError(401, "Invalid or missing X-TMA-Key or X-W3IR-B2B-Key");
 }
 
@@ -421,7 +427,7 @@ Preferred-Languages: uk, en
   }
 
   if (path === "/api/v1/generate/tma" && method === "POST") {
-    requireTmaAuth(req);
+    const auth = requireTmaAuth(req);
     rateLimit(req, "tma_generate", LIMITS.tma());
     const body = parseTmaBody(await readJson(req, 16 * 1024 * 1024));
     const safety = await checkPromptSafety(body.prompt);
@@ -437,6 +443,9 @@ Preferred-Languages: uk, en
     let reference = null;
     if (body.reference_image) {
       try { reference = decodeReferenceImage(body.reference_image, body.strength ?? DEFAULT_STRENGTH); } catch (e) { throw new HttpError(400, e.message); }
+    }
+    if (auth.kind === "b2b" && !recordB2bUsage(auth.key, body.count)) {
+      throw new HttpError(402, "B2B API key quota exceeded");
     }
     const prompt = enhanceTmaPrompt(body.prompt, style);
     const fluxModel = engine === ENGINE_FLUX ? platformFluxModel({ reference: Boolean(reference) }) : null;

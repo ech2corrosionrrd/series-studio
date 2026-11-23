@@ -243,9 +243,34 @@ function setupTraitsImport() {
     el.textContent = text;
     el.className = `small ${cls}`.trim();
   };
-  const apply = (res) => {
+  const apply = (res, { syncChangeKeys = false } = {}) => {
     const draft = ensureDraftTraits();
     draft.items = res.items;
+    const validKeys = new Set((res.items || []).map((t) => t.key).filter(Boolean));
+    const parseKeys = (el) =>
+      String(el?.value || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s && validKeys.has(s));
+    const changeEl = $("c-change");
+    const extraEl = $("c-extra");
+    if (changeEl || extraEl) {
+      let nextChange = parseKeys(changeEl);
+      let nextExtra = parseKeys(extraEl);
+      if (syncChangeKeys || !nextChange.length) {
+        nextChange = [...validKeys];
+        nextExtra = nextExtra.filter((k) => !validKeys.has(k));
+      }
+      if (changeEl) changeEl.value = nextChange.join(", ");
+      if (extraEl) extraEl.value = nextExtra.join(", ");
+      if (state.draftFull) {
+        state.draftFull.promptTemplate = {
+          ...(state.draftFull.promptTemplate || {}),
+          changeKeys: nextChange,
+          extraKeys: nextExtra,
+        };
+      }
+    }
     if (state.draftFull) state.draftFull.traits = draft;
     renderTraitChecklist();
     renderOptionsEditor();
@@ -257,8 +282,9 @@ function setupTraitsImport() {
     const btn = $("ctor-traits-from-layers");
     try {
       setBusy(btn, true);
-      const res = await api("/api/traits/from-layers", { method: "POST", body: JSON.stringify({ items: ensureDraftTraits().items, replace: document.body.dataset.seriesMode === "layers" }) });
-      apply(res);
+      const replace = document.body.dataset.seriesMode === "layers";
+      const res = await api("/api/traits/from-layers", { method: "POST", body: JSON.stringify({ items: ensureDraftTraits().items, replace }) });
+      apply(res, { syncChangeKeys: replace });
       const ok = t("ctor.import.layersOk", { traits: fmtNum(res.traitsAdded), options: fmtNum(res.optionsAdded), skipped: fmtNum(res.skippedCount || 0) });
       const removed = res.traitsRemoved || res.optionsRemoved ? ` ${t("ctor.import.layersRemoved", { traits: fmtNum(res.traitsRemoved || 0), options: fmtNum(res.optionsRemoved || 0) })}` : "";
       const bare = res.withoutLayersCount ? ` ${t("ctor.import.layersBare", { n: fmtNum(res.withoutLayersCount), list: (res.withoutLayers || []).slice(0, 5).join(", ") })}` : "";

@@ -3,7 +3,7 @@
  * launchpad bundle inspection.
  * Pure where possible; HTTP wiring lives in server/platform.mjs.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import JSZip from "jszip";
 import { nowIso, openDb } from "./db.mjs";
 import { ENGINE_FLUX, ENGINE_GPT_IMAGE, ENGINE_STABILITY, ENGINES } from "./imagegen.mjs";
@@ -136,20 +136,33 @@ export function decodeReferenceImage(raw, strength) {
 
 // ── B2B keys (table b2b_keys in users.db) ────────────────────────────────────
 export const STAGING_KEY = "b2b_test_key_w3ir_2026";
-const isProduction = () => ["production", "prod"].includes(String(process.env.APP_ENV || process.env.ENVIRONMENT || "").trim().toLowerCase());
+const isProduction = () =>
+  ["production", "prod"].includes(String(process.env.APP_ENV || process.env.ENVIRONMENT || process.env.NODE_ENV || "").trim().toLowerCase());
 
 function b2bDb() {
   const db = openDb();
-  if (!isProduction()) {
+  if (isProduction()) {
+    db.prepare("DELETE FROM b2b_keys WHERE api_key = ?").run(STAGING_KEY);
+  } else {
     db.prepare("INSERT OR IGNORE INTO b2b_keys (api_key, client_name, quota, used, active, created_at) VALUES (?, ?, ?, 0, 1, ?)").run(STAGING_KEY, "Staging Partner DAO", 1000, nowIso());
   }
   return db;
 }
 
+function keyMatchesEnv(apiKey, envList) {
+  const got = Buffer.from(String(apiKey || ""), "utf8");
+  if (!got.length) return false;
+  for (const raw of envList) {
+    const exp = Buffer.from(String(raw || "").trim(), "utf8");
+    if (exp.length === got.length && timingSafeEqual(got, exp)) return true;
+  }
+  return false;
+}
+
 export function verifyB2bKey(apiKey) {
   if (!apiKey) return null;
-  const envKeys = String(process.env.W3IR_B2B_KEYS || "").split(",");
-  if (apiKey.trim() && envKeys.includes(apiKey)) return { client_name: "Partner Client", quota: 999999, used: 0, active: true };
+  const envKeys = String(process.env.W3IR_B2B_KEYS || "").split(",").filter((s) => s.trim());
+  if (apiKey.trim() && keyMatchesEnv(apiKey.trim(), envKeys)) return { client_name: "Partner Client", quota: 999999, used: 0, active: true };
   const row = b2bDb().prepare("SELECT client_name, quota, used, active FROM b2b_keys WHERE api_key = ?").get(apiKey);
   if (!row) return null;
   const client = { client_name: row.client_name, quota: Number(row.quota), used: Number(row.used), active: !!row.active };

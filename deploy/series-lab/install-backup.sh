@@ -20,11 +20,12 @@ VERIFY_SRC="$HERE/../../scripts/verify-backup.mjs"
 [ -f "$VERIFY_SRC" ] || VERIFY_SRC="$HERE/verify-backup.mjs"
 [ -f "$VERIFY_SRC" ] || { echo "verify-backup.mjs not found next to install-backup.sh"; exit 1; }
 
-install -d -m 755 "$BASE" "$BASE/backups/hourly" "$BASE/backups/daily" "$BASE/backups/weekly" "$BASE/logs"
-install -m 755 "$HERE/backup.sh" "$BASE/backup.sh"
-install -m 755 "$HERE/verify-backup.sh" "$BASE/verify-backup.sh"
-install -m 644 "$MJS" "$BASE/backup-db.mjs"
-install -m 644 "$VERIFY_SRC" "$BASE/verify-backup.mjs"
+install -d -o root -g root -m 755 "$BASE" "$BASE/logs"
+install -d -o root -g root -m 700 "$BASE/backups" "$BASE/backups/hourly" "$BASE/backups/daily" "$BASE/backups/weekly"
+install -o root -g root -m 755 "$HERE/backup.sh" "$BASE/backup.sh"
+install -o root -g root -m 755 "$HERE/verify-backup.sh" "$BASE/verify-backup.sh"
+install -o root -g root -m 644 "$MJS" "$BASE/backup-db.mjs"
+install -o root -g root -m 644 "$VERIFY_SRC" "$BASE/verify-backup.mjs"
 
 if [ ! -f "$BASE/backup.env" ]; then
   cat > "$BASE/backup.env" <<'EOF'
@@ -40,9 +41,10 @@ BACKUP_PASSPHRASE=
 SERIES_TELEGRAM_BOT_TOKEN=
 SERIES_TELEGRAM_CHAT_ID=
 EOF
-  chmod 600 "$BASE/backup.env"
   echo "wrote $BASE/backup.env (offsite still off until BACKUP_RCLONE_REMOTE is set)"
 fi
+chown root:root "$BASE/backup.env"
+chmod 600 "$BASE/backup.env"
 
 cat > /etc/cron.d/series-lab-backup <<EOF
 # Series Lab ledger snapshots. Env: $BASE/backup.env
