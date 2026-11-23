@@ -3,6 +3,7 @@
 // `handleKitRoutes` answers true when it handled the request, otherwise the caller carries on with its own routes.
 // Everything that lives inside the studio process arrives in `ctx`.
 import { buildDeployKit, deployChainChoice } from "../../src/deploy-kit.mjs";
+import { withGenesis } from "../../src/genesis.mjs";
 import { buildCoreCandyConfig, buildSugarConfig, buildThirdwebConfig, getLaunchpadPortalUrls, getLaunchpadProfiles, readBundleItems } from "../../src/index.mjs";
 import { writeFilesZip } from "../../src/kit-zip.mjs";
 import { buildLaunchAdvisor } from "../../src/launch-advisor.mjs";
@@ -50,6 +51,7 @@ export async function handleKitRoutes(ctx) {
     if (archive?.presetId) {
       try { preset = loadPresetFileSafe(`${archive.presetId}.json`)?.preset || null; } catch {}
     }
+    const relArchive = archive ? withGenesis(archive, preset) : {};
     const opts = {
       creatorAddress: url.searchParams.get("creatorAddress") || "",
       zeroIndexed: url.searchParams.get("zeroIndexed") === "true",
@@ -62,7 +64,7 @@ export async function handleKitRoutes(ctx) {
 
     const legacy = url.searchParams.get("legacy") === "1" || url.searchParams.get("legacy") === "true";
     if (profile === "launchmynft" || (profile === "magiceden" && legacy)) {
-      const sugar = buildSugarConfig(archive || {}, preset || {}, opts);
+      const sugar = buildSugarConfig(relArchive, preset || {}, opts);
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="sugar.json"`,
@@ -70,15 +72,29 @@ export async function handleKitRoutes(ctx) {
       return res.end(JSON.stringify(sugar, null, 2) + "\n");
     }
     if (profile === "magiceden") {
-      const core = buildCoreCandyConfig(archive || {}, preset || {}, opts);
+      const core = buildCoreCandyConfig(relArchive, preset || {}, opts);
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="cm-config.json"`,
       });
       return res.end(JSON.stringify(core, null, 2) + "\n");
     }
+    if (profile === "ordinalsbot") {
+      const ord = {
+        profile: "ordinalsbot",
+        standard: "Bitcoin Ordinals",
+        name: opts.namePrefix?.replace(/\s*#$/, "") || preset?.name || relArchive.presetId || "Series",
+        total_supply: Number(relArchive.size ?? relArchive.recipes?.length ?? 0),
+        recommendedFile: "manifest.csv",
+      };
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="ordinals.json"`,
+      });
+      return res.end(JSON.stringify(ord, null, 2) + "\n");
+    }
 
-    const tw = buildThirdwebConfig(archive || {}, preset || {}, opts);
+    const tw = buildThirdwebConfig(relArchive, preset || {}, opts);
     res.writeHead(200, {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="thirdweb.json"`,

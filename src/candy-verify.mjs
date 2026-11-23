@@ -121,15 +121,28 @@ export function decodeGuardAccount(buf, { standard = "v3" } = {}) {
   const groups = buf.readUInt32LE(o);
   o += 4;
   const groupList = [];
+  let unknown = false;
   if (standard === "core") {
     for (let i = 0; i < groups; i++) {
       const [label, next] = readString(buf, o);
       const body = decodeGuardSet(buf, next, standard);
-      groupList.push({ label, guards: body.guards });
+      groupList.push({ label, guards: body.guards, ...(body.unknown ? { unknown: true } : {}) });
+      if (body.unknown) {
+        unknown = true;
+        break;
+      }
       o = body.offset;
     }
   }
-  return { authority, features: set.features, guards: set.guards, groups, groupList, unknown: false, bytesRead: standard === "core" ? o : set.offset + 4 };
+  return {
+    authority,
+    features: set.features,
+    guards: set.guards,
+    groups,
+    groupList,
+    unknown,
+    bytesRead: unknown ? null : standard === "core" ? o : set.offset + 4,
+  };
 }
 
 /** Anchor string: u32 length + utf8 bytes. */
@@ -247,7 +260,12 @@ export async function verifyRelease(cfg, { rpcUrl, fetchFn } = {}) {
     total = cm.itemsAvailable;
     if (cm.mintAuthority !== candyGuard) problems.push(`machine's mint authority is ${cm.mintAuthority}, not the candy guard: the guard rules are bypassed or belong to another machine`);
     if (collection && cm.collectionMint !== collection) problems.push(`collection on chain is ${cm.collectionMint}, release.json has ${collection}`);
-    const revealOn = Boolean(cfg.reveal && typeof cfg.reveal === "object" && cfg.reveal.enabled);
+    const revealOn = Boolean(
+      cfg.reveal &&
+      typeof cfg.reveal === "object" &&
+      cfg.reveal.enabled !== false &&
+      (cfg.reveal.enabled === true || (cfg.reveal.uri && cfg.reveal.hash)),
+    );
     if (revealOn && !cm.hiddenSettings) problems.push("release.json sets reveal, but the machine has no hidden settings");
     if (!revealOn && cm.hiddenSettings) problems.push("machine uses hidden settings (reveal later): items are not individually listed");
     if (revealOn && cfg.reveal.hash && cm.hidden?.hash && cm.hidden.hash !== String(cfg.reveal.hash).toLowerCase()) {
@@ -259,14 +277,46 @@ export async function verifyRelease(cfg, { rpcUrl, fetchFn } = {}) {
   }
   if (total !== publicSize(cfg)) problems.push(`items on chain: ${total}, release.json expects ${publicSize(cfg)} (size minus reserve)`);
 
-  const diff = guardDiff(buildReleaseGuards(cfg), g.guards);
+  const desiredGuards = buildReleaseGuards(cfg);
+  const diff = guardDiff(desiredGuards, g.guards);
   try {
     const al = allowlistOf(cfg);
     if (al) {
-      const group = (g.groupList || []).find((row) => row.label === al.label);
-      const onRoot = group?.guards?.allowList?.merkleRoot || "";
-      if (!group) problems.push(`allowList group "${al.label}" is missing on chain`);
-      else if (onRoot !== al.merkleRoot) problems.push(`allowList merkle root differs: chain ${onRoot}, release.json ${al.merkleRoot}`);
+      if (standard === "core") {
+        const group = (g.groupList || []).find((row) => row.label === al.label);
+        const onRoot = group?.guards?.allowList?.merkleRoot || "";
+        if (!group) {
+          problems.push(`allowList group "${al.label}" is missing on chain`);
+        } else {
+          if (onRoot !== al.merkleRoot) {
+            problems.push(`allowList merkle root differs: chain ${onRoot}, release.json ${al.merkleRoot}`);
+          }
+          const expectedGroupGuards = {
+            ...desiredGuards,
+            allowList: { merkleRoot: al.merkleRoot },
+            solPayment: {
+              value: al.priceSol != null ? Number(al.priceSol) : desiredGuards.solPayment.value,
+              destination: desiredGuards.solPayment.destination,
+            },
+          };
+          if (!group.guards?.solPayment) {
+            problems.push(`allowList group "${al.label}" has no solPayment on chain: the mint is free`);
+          }
+          const gDiff = guardDiff(expectedGroupGuards, group.guards || {});
+          for (const [label, list] of [
+            [`allowList group "${al.label}" missing on chain`, gDiff.added.filter((k) => k !== "allowList")],
+            [`allowList group "${al.label}" different on chain`, gDiff.changed.filter((k) => k !== "allowList")],
+            [`allowList group "${al.label}" extra on chain`, gDiff.removed],
+          ]) {
+            if (list.length) problems.push(`${label}: ${list.join(", ")}`);
+          }
+        }
+      } else {
+        // v3 Candy Guard accounts do not decode per-group guard bodies here; verify at least one group exists.
+        if (!g.groups || g.groups < 1) {
+          problems.push(`allowList group "${al.label}" is missing on chain (v3 guard has 0 groups)`);
+        }
+      }
     }
   } catch (e) {
     problems.push(e.message);

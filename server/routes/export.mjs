@@ -1,6 +1,7 @@
 // export: moved out of server/index.mjs without a change in behaviour (docs/QUALITY-REVIEW.md, step 2 of the split plan).
 // `handleExportRoutes` answers true when it handled the request, otherwise the caller carries on with its own routes.
 // What lives inside the studio process (the current project's folders, the wallet, the stage charges) arrives in `ctx`.
+import { withGenesis } from "../../src/genesis.mjs";
 import { LAUNCHPAD_PROFILES, buildBundleZip, calculateCollectionProvenance, duplicateImages, duplicates, exportDatasetZip, exportManifestCsv, generateMetadataPreview, generateShowcaseHtml, verifyProvenance } from "../../src/index.mjs";
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -52,9 +53,11 @@ export async function handleExportRoutes(ctx) {
     const namePrefix = url.searchParams.get("namePrefix") || `${archive.presetId || "Series"} #`;
     const description = url.searchParams.get("description") || `${preset?.name || archive.presetId || "Series"} — Series Lab export`;
 
-    const csv = exportManifestCsv(archive.recipes, traitItems, {
+    const relArchive = withGenesis(archive, preset);
+    const csv = exportManifestCsv(relArchive.recipes, traitItems, {
       profile,
       zeroIndexed,
+      genesis: Boolean(relArchive.genesis),
       imageUriPrefix,
       animationUriPrefix,
       namePrefix,

@@ -17,6 +17,22 @@ import { writeZipToFile } from "./kit-zip.mjs";
  * @param {string} [opts.customPrefix=''] - Custom prefix string
  * @returns {Array<{ edition: number, fileName: string, caption: string, tags: string[] }>}
  */
+function resolveRecipeWho(recipe, preset) {
+  if (recipe?.who && typeof recipe.who === "string") return recipe.who.trim();
+  if (recipe?.lineWho && typeof recipe.lineWho === "string") return recipe.lineWho.trim();
+  if (recipe?.line && Array.isArray(preset?.lines)) {
+    const found = preset.lines.find((l) => l && l.id === recipe.line);
+    if (found?.who && typeof found.who === "string") return found.who.trim();
+  }
+  return "";
+}
+
+function replaceWhoToken(text, who) {
+  const s = String(text || "");
+  if (!s.includes("{who}")) return s.trim();
+  return s.replace(/\{who\}/g, who || "").replace(/\s+/g, " ").trim();
+}
+
 export function buildDatasetCaptions(recipes = [], preset = {}, opts = {}) {
   const triggerWord = String(opts.triggerWord || opts.trigger || "").trim();
   const format = opts.format === "prose" ? "prose" : "tags";
@@ -25,6 +41,7 @@ export function buildDatasetCaptions(recipes = [], preset = {}, opts = {}) {
 
   return recipes.map((recipe) => {
     const ed = Number(recipe.edition);
+    const who = resolveRecipeWho(recipe, preset);
     const tags = [];
 
     // 1. Trigger word
@@ -38,8 +55,8 @@ export function buildDatasetCaptions(recipes = [], preset = {}, opts = {}) {
     }
 
     // 3. Line archetype / who
-    if (recipe.who && typeof recipe.who === "string") {
-      tags.push(recipe.who.trim());
+    if (who) {
+      tags.push(who);
     }
 
     // 4. Traits
@@ -54,20 +71,24 @@ export function buildDatasetCaptions(recipes = [], preset = {}, opts = {}) {
     // 5. Keep elements if tags format and enabled
     if (opts.includeKeep && Array.isArray(preset?.promptTemplate?.keep)) {
       for (const k of preset.promptTemplate.keep) {
-        if (k && typeof k === "string") tags.push(k.trim().toLowerCase());
+        if (k && typeof k === "string") {
+          const resolved = replaceWhoToken(k, who).toLowerCase();
+          if (resolved) tags.push(resolved);
+        }
       }
     }
 
     // 6. Suffix if enabled
     if (includeSuffix && preset?.promptTemplate?.suffix) {
-      tags.push(String(preset.promptTemplate.suffix).trim().toLowerCase());
+      const resolved = replaceWhoToken(preset.promptTemplate.suffix, who).toLowerCase();
+      if (resolved) tags.push(resolved);
     }
 
     let caption = "";
     if (format === "prose") {
       // Natural language sentence formatting (optimal for Flux / SD3)
       const lead = triggerWord ? `A detailed image of ${triggerWord}` : "A detailed portrait";
-      const subject = recipe.who ? `, depicting ${recipe.who}` : "";
+      const subject = who ? `, depicting ${who}` : "";
       const traitList = Object.entries(recipe.traits || {})
         .filter(([, v]) => v && v !== "None")
         .map(([k, v]) => `${k} is ${v}`)
@@ -131,13 +152,15 @@ export async function exportDatasetZip(params) {
 
   const imageEditions = listImageEditions(setDir);
 
-  // Filter recipes based on image availability and keep marks
+  // Filter recipes based on image availability and keep/redo marks
   let filtered = allRecipes.filter((r) => imageEditions.has(Number(r.edition)));
   if (onlyKeep && marks && Object.keys(marks).length > 0) {
-    filtered = filtered.filter((r) => {
+    const markOf = (r) => {
       const m = marks[r.edition] ?? marks[String(r.edition)];
-      return m === "keep" || m?.mark === "keep";
-    });
+      return typeof m === "string" ? m : m?.mark;
+    };
+    const keeps = filtered.filter((r) => markOf(r) === "keep");
+    filtered = keeps.length > 0 ? keeps : filtered.filter((r) => markOf(r) !== "redo");
   }
 
   if (filtered.length === 0) {

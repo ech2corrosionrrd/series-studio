@@ -248,6 +248,20 @@ export function buildDeployKit({
   // Genesis series: edition numbers are final (base = 0, edition k = k), so the usual
   // "edition-1" shift of 0-based exports must not be applied on top of the file index.
   const genesis = hasGenesis(sorted);
+  files["archive.json"] = `${JSON.stringify({
+    presetId: archive?.presetId || preset?.id || "series",
+    presetName: name,
+    symbol,
+    description,
+    size: count,
+    genesis,
+    recipes: sorted.map((s) => ({
+      edition: Number(s.edition),
+      ...(s.recipe?.genesis ? { genesis: true } : {}),
+      ...(s.recipe?.dna ? { dna: s.recipe.dna } : {}),
+      traits: s.recipe?.traits || s.traits || {},
+    })),
+  }, null, 2)}\n`;
   sorted.forEach((item, index) => {
     const display = zeroBased ? index : Number(item.edition);
     const ext = (item.ext || "png").replace(/^\./, "");
@@ -319,7 +333,10 @@ export function buildDeployKit({
     files["thirdweb.json"] = `${JSON.stringify(tw, null, 2)}\n`;
   } else {
     const recipes = sorted.map((s) => s.recipe || { edition: s.edition, traits: {} });
-    files["manifest.csv"] = exportManifestCsv(recipes, traitItems, { ...kitOpts, genesis });
+    const imageExtByEdition = Object.fromEntries(
+      sorted.map((s) => [Number(s.edition), `.${(s.ext || "png").replace(/^\./, "")}`]),
+    );
+    files["manifest.csv"] = exportManifestCsv(recipes, traitItems, { ...kitOpts, genesis, imageExtByEdition });
   }
 
   let allowlist = null;
@@ -375,8 +392,8 @@ function hiddenSettingsNote(uk) {
       "hidden.json і hidden.png — метадані, які бачить покупець до розкриття.",
       "hash у hidden-settings.json ще порожній: посилання на метадані з'являються після завантаження.",
       "",
-      "1. series upload <ця тека> --keypair <ваш.json>",
-      "2. Завантажте hidden.json (і hidden.png) тим самим шляхом і візьміть посилання на JSON.",
+      "1. series upload <ця тека> --keypair <ваш.json> --include-hidden",
+      "2. Команда завантажить також hidden.png + hidden.json і виведе посилання Hidden JSON URI.",
       "3. series hidden <ця тека> --uri <посилання на hidden.json>",
       "   Команда читає cache.json і пише SHA-256 від JSON.stringify([{name,uri}, ...]) —",
       "   той самий хеш, що в гайді Core Candy Machine hidden settings.",
@@ -397,8 +414,8 @@ function hiddenSettingsNote(uk) {
       "hidden.json and hidden.png are what a buyer sees before the reveal.",
       "hash in hidden-settings.json is still empty: metadata links exist only after upload.",
       "",
-      "1. series upload <this folder> --keypair <yours.json>",
-      "2. Upload hidden.json (and hidden.png) the same way and copy the JSON link.",
+      "1. series upload <this folder> --keypair <yours.json> --include-hidden",
+      "2. This also uploads hidden.png + hidden.json and prints the Hidden JSON URI.",
       "3. series hidden <this folder> --uri <link of hidden.json>",
       "   The command reads cache.json and writes the SHA-256 of JSON.stringify([{name,uri}, ...]) —",
       "   the hash from the Core Candy Machine hidden-settings guide.",
@@ -562,8 +579,8 @@ function coreGuideSteps(uk) {
       "   Асети: assets/0.png, assets/0.json, … і assets/collection.json.",
       "   Приховане розкриття: hidden.json + hidden.png. Хеш — series hidden після series upload. Розкриття — series reveal --keypair. EVM лишається в кабінеті Thirdweb. Пароль у файл не кладіть.",
       "   Команди Lab на цьому ПК (ключ у файлі, не в майстерні):",
-      "   series release-init <архів.json> -o release.json",
-      "   series upload <ця тека> --keypair <файл> --devnet",
+      "   series release-init archive.json -o release.json",
+      "   series upload <ця тека> --keypair <файл> --devnet --include-hidden",
       "   series hidden <ця тека> --uri <посилання hidden.json>",
       "   series guards release.json -o guard-config.json",
       "   mplx cm create --wizard   # відповідайте з cm-config.json та guard-config.json",
@@ -598,8 +615,8 @@ function coreGuideSteps(uk) {
       "   Assets: assets/0.png, assets/0.json, … and assets/collection.json.",
       "   Hidden reveal: hidden.json + hidden.png. The hash is series hidden after series upload. Reveal is series reveal --keypair. EVM stays in the Thirdweb dashboard. Do not put a password in the file.",
       "   Lab commands on this PC (the key stays in a file, never in the studio):",
-      "   series release-init <archive.json> -o release.json",
-      "   series upload <this folder> --keypair <file> --devnet",
+      "   series release-init archive.json -o release.json",
+      "   series upload <this folder> --keypair <file> --devnet --include-hidden",
       "   series hidden <this folder> --uri <hidden.json link>",
       "   series guards release.json -o guard-config.json",
       "   mplx cm create --wizard   # answer from cm-config.json and guard-config.json",

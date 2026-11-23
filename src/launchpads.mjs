@@ -276,7 +276,13 @@ export function exportManifestCsv(recipes = [], traitItems = [], opts = {}) {
     const edNum = Number(r.edition ?? 1);
     const displayEd = displayEdition(edNum, { zeroIndexed: isZeroIndex, genesis: Boolean(opts.genesis) });
     const name = `${namePrefix}${displayEd}`;
-    const image = buildImageUri(displayEd, uriPrefix);
+    const extMap = opts.imageExtByEdition;
+    const rawExt =
+      (extMap instanceof Map ? extMap.get(edNum) ?? extMap.get(String(edNum)) : extMap?.[edNum] ?? extMap?.[String(edNum)]) ||
+      opts.imageExt ||
+      ".png";
+    const imageExt = String(rawExt).startsWith(".") ? String(rawExt) : `.${rawExt}`;
+    const image = buildImageUri(displayEd, uriPrefix, imageExt);
 
     let animationUrl = "";
     if (r.animation_url || r.animationUrl) {

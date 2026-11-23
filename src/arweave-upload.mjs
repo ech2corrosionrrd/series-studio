@@ -82,8 +82,8 @@ export function resolveAssetsDir(bundleDir) {
   return existsSync(nested) && statSync(nested).isDirectory() ? nested : bundleDir;
 }
 
-/** Items in numeric order + optional collection cover. Throws on missing JSON or duplicate keys. */
-export function scanBundle(bundleDir) {
+/** Items in numeric order + optional collection cover + optional hidden placeholder. Throws on missing JSON or duplicate keys. */
+export function scanBundle(bundleDir, { includeHidden = false } = {}) {
   if (!existsSync(bundleDir)) throw new Error(`bundle not found: ${bundleDir}`);
   const dir = resolveAssetsDir(bundleDir);
   const files = readdirSync(dir);
@@ -109,7 +109,21 @@ export function scanBundle(bundleDir) {
   const keys = items.map((i) => Number(i.key));
   const gaps = [];
   for (let n = keys[0]; n <= keys[keys.length - 1]; n++) if (!keys.includes(n)) gaps.push(n);
-  return { dir, items, collection, gaps };
+
+  let hidden = null;
+  if (includeHidden) {
+    for (const candidateDir of [bundleDir, dir]) {
+      const cFiles = readdirSync(candidateDir);
+      const hImg = cFiles.find((f) => /^hidden\.(png|jpe?g|webp|gif)$/i.test(f));
+      if (hImg) {
+        if (!cFiles.includes("hidden.json")) throw new Error(`metadata missing for ${hImg}: expected hidden.json`);
+        const ext = hImg.slice(hImg.lastIndexOf(".") + 1).toLowerCase();
+        hidden = { key: "hidden", image: join(candidateDir, hImg), json: join(candidateDir, "hidden.json"), ext };
+        break;
+      }
+    }
+  }
+  return { dir, items, collection, hidden, gaps };
 }
 
 function emptyCache() {
@@ -127,11 +141,15 @@ function loadCache(path) {
 }
 
 /** Offline plan: what still needs uploading for `network` and how many bytes that is. */
-export function planUpload(bundleDir, { network = "mainnet" } = {}) {
+export function planUpload(bundleDir, { network = "mainnet", includeHidden = false } = {}) {
   const net = irysNetwork(network);
-  const scan = scanBundle(bundleDir);
+  const scan = scanBundle(bundleDir, { includeHidden });
   const cache = loadCache(join(bundleDir, "cache.json"));
-  const all = scan.collection ? [scan.collection, ...scan.items] : scan.items;
+  const all = [
+    ...(scan.collection ? [scan.collection] : []),
+    ...scan.items,
+    ...(scan.hidden ? [scan.hidden] : []),
+  ];
   const todo = [];
   let bytes = 0;
   for (const e of all) {
@@ -167,6 +185,7 @@ export async function uploadBundle({
   key,
   rpcUrl,
   network: networkName,
+  includeHidden = false,
   dryRun = false,
   fund = true,
   maxPriceSol,
@@ -178,11 +197,21 @@ export async function uploadBundle({
   rpcUrl = rpcUrl || IRYS_NETWORKS[network].rpc;
   assertRpcMatchesNetwork(rpcUrl, network);
   const link = linkFor(network);
-  const plan = planUpload(bundleDir, { network });
+  const plan = planUpload(bundleDir, { network, includeHidden });
   const { scan, cache, todo, bytes } = plan;
   if (scan.gaps.length) log(`warning: numbering has gaps: ${scan.gaps.slice(0, 10).join(", ")}${scan.gaps.length > 10 ? " …" : ""}`);
   log(`${plan.total} entries, ${plan.uploaded} already uploaded, ${todo.length} to upload (${(bytes / 1024 / 1024).toFixed(2)} MB)`);
-  const result = { ok: true, dryRun, total: plan.total, alreadyUploaded: plan.uploaded, uploadedNow: 0, bytes, priceSol: null, cacheFile: join(bundleDir, "cache.json") };
+  const result = {
+    ok: true,
+    dryRun,
+    total: plan.total,
+    alreadyUploaded: plan.uploaded,
+    uploadedNow: 0,
+    bytes,
+    priceSol: null,
+    cacheFile: join(bundleDir, "cache.json"),
+    hiddenUri: cache.items.hidden?.metadata_link || null,
+  };
   if (!todo.length) return result;
   if (dryRun) {
     if (key) {
@@ -207,7 +236,12 @@ export async function uploadBundle({
 
   const save = () => writeJsonAtomic(result.cacheFile, cache);
   const todoSet = new Set(todo);
-  for (const e of [...(scan.collection ? [scan.collection] : []), ...scan.items].filter((x) => todoSet.has(x))) {
+  const orderedAll = [
+    ...(scan.collection ? [scan.collection] : []),
+    ...scan.items,
+    ...(scan.hidden ? [scan.hidden] : []),
+  ];
+  for (const e of orderedAll.filter((x) => todoSet.has(x))) {
     const png = readFileSync(e.image);
     const imgHash = sha256(png);
     const existing = cache.items[e.key];
@@ -240,7 +274,7 @@ export async function uploadBundle({
     const metaTx = await uploadWithRetry(irys, metaBuf, { tags: [{ name: "Content-Type", value: "application/json" }] }, { retryDelayMs });
 
     cache.items[e.key] = {
-      name: meta.name || (e.key === "-1" ? "Collection" : `#${e.key}`),
+      name: meta.name || (e.key === "-1" ? "Collection" : e.key === "hidden" ? "Hidden" : `#${e.key}`),
       network,
       image_hash: imgHash,
       image_link: imageLink,
@@ -248,6 +282,7 @@ export async function uploadBundle({
       metadata_link: link(metaTx.id),
       onChain: false,
     };
+    if (e.key === "hidden") result.hiddenUri = cache.items[e.key].metadata_link;
     save();
     result.uploadedNow++;
     log(`[${result.uploadedNow}/${todo.length}] ${cache.items[e.key].name} -> ${imageLink}`);

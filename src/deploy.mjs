@@ -205,8 +205,18 @@ export function buildReleaseGuide(locale = "en", archive = {}, opts = {}) {
   const profileKey = opts.profile || "opensea";
   const portal = getLaunchpadPortalUrls(profileKey, archive, opts);
   const count = archive.size ?? archive.recipes?.length ?? "all";
+  const isSolana = portal.id === "magiceden" || portal.id === "launchmynft";
+  const isOrdinals = portal.id === "ordinalsbot";
 
   if (uk) {
+    const configLines = isSolana
+      ? [
+        "  - cm-config.json: чернетка Core Candy Machine (Solana, типово)",
+        "  - sugar/config.json : застарілий Sugar, не для нової колекції",
+      ]
+      : isOrdinals
+        ? []
+        : ["  - thirdweb.json : параметри для контракту Thirdweb Drop (EVM)"];
     return [
       "============================================================",
       `Series Lab — Інструкція з релізу (${portal.name})`,
@@ -225,9 +235,7 @@ export function buildReleaseGuide(locale = "en", archive = {}, opts = {}) {
       "  - images/       : оптимізовані зображення з правильною нумерацією",
       "  - metadata/     : JSON метадані кожного токена зі структурою атрибутів",
       "  - manifest.csv  : зведений CSV-маніфест для гуртового імпорту",
-      "  - cm-config.json: чернетка Core Candy Machine (Solana, типово)",
-      "  - sugar/config.json : застарілий Sugar, не для нової колекції",
-      "  - thirdweb.json : параметри для контракту Thirdweb Drop (якщо EVM)",
+      ...configLines,
       "  - collection.json: звіт параметрів серії",
       "",
       "Безпека:",
@@ -236,6 +244,15 @@ export function buildReleaseGuide(locale = "en", archive = {}, opts = {}) {
       "============================================================",
     ].join("\n");
   }
+
+  const configLines = isSolana
+    ? [
+      "  - cm-config.json : Core Candy Machine draft (Solana default)",
+      "  - sugar/config.json : legacy Sugar config, not for a new collection",
+    ]
+    : isOrdinals
+      ? []
+      : ["  - thirdweb.json  : Thirdweb Drop contract parameters (for EVM)"];
 
   return [
     "============================================================",
@@ -255,9 +272,7 @@ export function buildReleaseGuide(locale = "en", archive = {}, opts = {}) {
     "  - images/        : artwork files with exact indexing",
     "  - metadata/      : per-token JSON metadata formatted for the standard",
     "  - manifest.csv   : bulk upload manifest CSV",
-    "  - cm-config.json : Core Candy Machine draft (Solana default)",
-    "  - sugar/config.json : legacy Sugar config, not for a new collection",
-    "  - thirdweb.json  : Thirdweb Drop contract parameters (for EVM)",
+    ...configLines,
     "  - collection.json: series summary & reproducibility metadata",
     "",
     "Security:",

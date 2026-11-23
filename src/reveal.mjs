@@ -85,7 +85,7 @@ export function placeholderPng(width = 32, height = 32) {
 export function revealItemsFromCache(cache) {
   const items = cache?.items || {};
   const nums = Object.keys(items)
-    .filter((k) => k !== "-1")
+    .filter((k) => k !== "-1" && k !== "hidden")
     .map((k) => Number(k));
   if (!nums.length) throw new Error("cache.json has no uploaded items");
   if (nums.some((n) => !Number.isInteger(n) || n < 0)) throw new Error("cache.json item keys must be indexes");

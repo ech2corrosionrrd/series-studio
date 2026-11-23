@@ -451,19 +451,21 @@ export async function buildBundleZip(params) {
     const displayEd = displayEdition(ed, { zeroIndexed: isZeroIndex, genesis: genesisInBundle });
 
     // Handle primary image
+    let imgExt = "png";
     if (media.imagePath) {
       let buf = readFileSync(media.imagePath);
+      imgExt = extname(media.imagePath).slice(1).toLowerCase() || "png";
       // Підписаний C2PA кадр не чіпаємо: перекодування стерло б маніфест.
       if (doUpscale && !hasC2pa(buf)) {
         const up = await upscale2x(buf);
         if (up.ok) {
           buf = up.buffer;
+          imgExt = "png";
           anyUpscaled = true;
         } else if (!upscaleSkippedReason) {
           upscaleSkippedReason = up.reason;
         }
       }
-      const imgExt = extname(media.imagePath).slice(1) || "png";
       const imgFileName = `${displayEd}.${imgExt}`;
       if (aiMarkOn) {
         const m = markPngAsAi(buf);
@@ -481,7 +483,7 @@ export async function buildBundleZip(params) {
     }
 
     // Handle dynamic animation / video / 3D file
-    let tokenOpts = { ...opts, genesis: genesisInBundle };
+    let tokenOpts = { ...opts, genesis: genesisInBundle, imageExt: `.${imgExt}` };
     if (media.animationPath) {
       const animBuf = readFileSync(media.animationPath);
       const animExt = extname(media.animationPath).slice(1) || "mp4";
@@ -538,26 +540,36 @@ export async function buildBundleZip(params) {
     zip.file("ai-disclosure.json", JSON.stringify(aiDisclosureDoc({ marked: aiMarked.length, skipped: aiSkipped, signed: aiSigned.length, files: aiMarked, signedFiles: aiSigned }), null, 2) + "\n");
   }
 
-  // Generate CSV Manifest in ZIP root
-  const manifestCsv = exportManifestCsv(includedRecipes, traitItems, opts);
+  // Generate CSV Manifest in ZIP root with actual included extensions & genesis flag
+  const imageExtByEdition = Object.fromEntries(
+    imageRecords.map((rec) => [rec.edition, extname(rec.file) || ".png"]),
+  );
+  const manifestCsv = exportManifestCsv(includedRecipes, traitItems, {
+    ...opts,
+    genesis: genesisInBundle,
+    imageExtByEdition,
+  });
   zip.file("manifest.csv", manifestCsv);
+
+  // Supply inside embedded launchpad configs & guide must match the actually exported count
+  const effectiveArchive = { ...archive, size: includedEditions.length, recipes: includedRecipes };
 
   // Generate Launchpad deployment configuration files
   if (profileKey === "magiceden" || profileKey === "launchmynft" || format === "metaplex") {
-    const coreConfig = buildCoreCandyConfig(archive, preset, opts);
+    const coreConfig = buildCoreCandyConfig(effectiveArchive, preset, opts);
     zip.file("cm-config.json", JSON.stringify(coreConfig, null, 2) + "\n");
-    const sugarConfig = buildSugarConfig(archive, preset, opts);
+    const sugarConfig = buildSugarConfig(effectiveArchive, preset, opts);
     zip.file("sugar/config.json", JSON.stringify(sugarConfig, null, 2) + "\n");
     zip.file("sugar/LEGACY.txt", String(locale).toLowerCase().startsWith("uk")
       ? "ЗАСТАРІЛИЙ: legacy Candy Machine, не для нової колекції.\n"
       : "LEGACY: legacy Candy Machine, not for a new collection.\n");
   } else if (profileKey === "opensea" || format === "erc721") {
-    const twConfig = buildThirdwebConfig(archive, preset, opts);
+    const twConfig = buildThirdwebConfig(effectiveArchive, preset, opts);
     zip.file("thirdweb.json", JSON.stringify(twConfig, null, 2) + "\n");
   }
 
   // Generate localized step-by-step Release Guide
-  zip.file("release-guide.txt", buildReleaseGuide(locale, archive, opts));
+  zip.file("release-guide.txt", buildReleaseGuide(locale, effectiveArchive, opts));
 
   const chain = chainForProfile(profileKey, format);
   const royalties = buildRoyalties(opts);
@@ -666,7 +678,8 @@ export async function buildBundleZip(params) {
   zip.file("collection.json", JSON.stringify(collection, null, 2) + "\n");
   for (const recipe of includedRecipes) {
     const doc = creationDocForEdition(setDir, recipe, marks);
-    zip.file(`creation/${recipe.edition}.json`, JSON.stringify(doc, null, 2) + "\n");
+    const displayEd = displayEdition(recipe.edition, { zeroIndexed: isZeroIndex, genesis: genesisInBundle });
+    zip.file(`creation/${displayEd}.json`, JSON.stringify(doc, null, 2) + "\n");
   }
   zip.file("README.txt", buildChainReadme(locale, collection));
 

@@ -60,7 +60,8 @@ export async function runDoctorDiagnostics({ rootDir = process.cwd(), env = proc
         if (val.ok) {
           report.presets.valid++;
         } else {
-          report.presets.errors.push(`${f}: ${val.errors.join(", ")}`);
+          const msg = Array.isArray(val.errors) ? val.errors.join(", ") : String(val.errors || "invalid");
+          report.presets.errors.push(`${f}: ${msg}`);
           report.ok = false;
         }
       } catch (err) {
@@ -82,7 +83,8 @@ export async function runDoctorDiagnostics({ rootDir = process.cwd(), env = proc
         if (val.ok) {
           report.traitPacks.valid++;
         } else {
-          report.traitPacks.errors.push(`${f}: ${val.errors.join(", ")}`);
+          const msg = Array.isArray(val.errors) ? val.errors.join(", ") : String(val.errors || "invalid");
+          report.traitPacks.errors.push(`${f}: ${msg}`);
           report.ok = false;
         }
       } catch (err) {
@@ -107,6 +109,7 @@ export async function runDoctorDiagnostics({ rootDir = process.cwd(), env = proc
         format: magic,
         valid: Boolean(magic),
       };
+      if (!magic) report.ok = false;
     }
   }
 
@@ -155,7 +158,8 @@ export function formatDoctorReport(report) {
 
   // Base Image
   if (report.baseImage.exists) {
-    lines.push(`• Base Image: ✓ OK (File: ${report.baseImage.file}, Format: ${report.baseImage.format}, Size: ${Math.round(report.baseImage.sizeBytes / 1024)} KB)`);
+    const badge = report.baseImage.valid === false ? "✗ INVALID" : "✓ OK";
+    lines.push(`• Base Image: ${badge} (File: ${report.baseImage.file}, Format: ${report.baseImage.format || "unknown"}, Size: ${Math.round(report.baseImage.sizeBytes / 1024)} KB)`);
   } else {
     lines.push("• Base Image: ℹ No primary.png in input/ (Optional: generate or place reference image)");
   }
