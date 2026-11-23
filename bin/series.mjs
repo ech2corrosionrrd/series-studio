@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeJsonAtomic } from "../src/fs-safe.mjs";
 import { withGenesis } from "../src/genesis.mjs";
+import { dnaKeysFromItems } from "../src/recipes.mjs";
 import { addVersion } from "../src/versions.mjs";
 import { appendRenderLog, capError, spendCap, spentToday } from "../src/spend.mjs";
 import { failureBreaker } from "../src/pool.mjs";
@@ -201,7 +202,7 @@ function cmdValidate(presetPath) {
 function makeArchive(preset) {
   // Ручні правки рецептів лежать у preset.overrides; студія їх застосовує, тож CLI мусить так само, інакше той самий пресет дає різні архіви.
   const recipes = buildRecipes(preset, { items: preset.overrides || {} });
-  const traitKeys = loadTraitsFromPreset(preset).map((t) => t.key);
+  const traitKeys = dnaKeysFromItems(loadTraitsFromPreset(preset));
   const dups = duplicates(recipes, traitKeys);
   if (dups.length) {
     throw new Error(`duplicate DNA groups: ${JSON.stringify(dups)}`);

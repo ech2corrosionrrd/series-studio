@@ -199,7 +199,9 @@ export function findDupes(dir, { maxDistance = AHASH_WARN_DISTANCE } = {}) {
   let dirty = false;
   const hashes = [];
   const skipped = [];
-  const files = readdirSync(dir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort();
+  const files = readdirSync(dir)
+    .filter((f) => /\.(png|jpe?g|webp)$/i.test(f) && !/^0\./.test(f))
+    .sort();
   for (const file of files) {
     const imgPath = join(dir, file);
     try {

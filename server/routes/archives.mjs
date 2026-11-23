@@ -8,7 +8,7 @@ import { writeJsonAtomic } from "../../src/fs-safe.mjs";
 import { readBody, send as sendResponse } from "../http.mjs";
 
 export async function handleArchiveRoutes(ctx) {
-  const { req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive } = ctx;
+  const { req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, presetRev } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -97,7 +97,7 @@ export async function handleArchiveRoutes(ctx) {
     const checked = checkPreset(preset);
     if (!checked.ok) return send(res, 400, { ok: false, errors: checked.errors });
     writeJsonAtomic(loaded.path, preset);
-    return send(res, 200, { ok: true, file: loaded.file, size: preset.size, waves: describeSupply(preset), preset });
+    return send(res, 200, { ok: true, file: loaded.file, rev: presetRev(loaded.path), size: preset.size, waves: describeSupply(preset), preset });
   }
 
   return false;

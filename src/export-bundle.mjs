@@ -62,12 +62,17 @@ export {
   getMediaCategory,
 };
 
-function readTriageCount(setDir) {
+function readTriageCount(setDir, includedEditions = null) {
   const file = join(setDir, "triage.json");
   if (!setDir || !existsSync(file)) return { frames: 0, editions: [] };
   try {
     const doc = JSON.parse(readFileSync(file, "utf8"));
-    return countMissingTraitFrames(doc?.results || doc);
+    let list = Array.isArray(doc?.results) ? doc.results : Array.isArray(doc) ? doc : [];
+    if (includedEditions) {
+      const inc = new Set(includedEditions.map(Number));
+      list = list.filter((r) => inc.has(Number(r?.edition)));
+    }
+    return countMissingTraitFrames(list);
   } catch {
     return { frames: 0, editions: [] };
   }
@@ -503,12 +508,17 @@ export async function buildBundleZip(params) {
     metaFolder.file(`${displayEd}.json`, JSON.stringify(meta, null, 2) + "\n");
     includedEditions.push(ed);
     includedRecipes.push(recipe);
-    const primary = media.imagePath ? imageRecords[imageRecords.length - 1] : null;
+    const primary = media.imagePath
+      ? imageRecords[imageRecords.length - 1]
+      : media.animationPath
+        ? imageRecords[imageRecords.length - 1]
+        : null;
     if (primary?.buffer) {
       packed.push({
         edition: ed,
         filename: primary.file,
         buffer: primary.buffer,
+        isAnimationOnly: !media.imagePath && Boolean(media.animationPath),
         meta,
       });
     }
@@ -583,14 +593,17 @@ export async function buildBundleZip(params) {
   zip.file("rarity.txt", formatRarityText(rarity, locale));
   zip.file("royalties.json", JSON.stringify(royalties, null, 2) + "\n");
 
-  const triageCount = readTriageCount(setDir);
+  const triageCount = readTriageCount(setDir, includedEditions);
+  const preflightRoyalties = opts.sellerFeeBasisPoints !== undefined
+    ? { ...royalties, sellerFeeBasisPoints: Number(opts.sellerFeeBasisPoints) }
+    : royalties;
   const preflight = runPreflight({
     locale,
     standard: format === "metaplex" ? "metaplex" : format === "ordinals" ? "ordinals" : "erc721",
     recipes: includedRecipes,
-    images: packed.map((p) => ({ edition: p.edition, filename: p.filename, buffer: p.buffer })),
+    images: packed.filter((p) => !p.isAnimationOnly).map((p) => ({ edition: p.edition, filename: p.filename, buffer: p.buffer })),
     metadata: packed.map((p) => ({ edition: p.edition, meta: p.meta })),
-    royalties,
+    royalties: preflightRoyalties,
     description: opts.description || "",
     coverPresent: Boolean(cover?.buffer),
   }, opts.env || process.env);
@@ -606,7 +619,7 @@ export async function buildBundleZip(params) {
   // Метадані беруть риси з рецептів. Якщо зором їх на кадрах не перевіряли і автор цього не підтвердив, ZIP про це каже (не блокує).
   const visibility = traitVisibility({
     triage: readTriageDoc(setDir),
-    editions: includedEditions,
+    editions: includedEditions.filter((e) => Number(e) > 0),
     ack: readVisibilityAck(setDir),
   });
   if ((visibility.status === "unchecked" || visibility.status === "partial") && !visibility.acknowledged) {

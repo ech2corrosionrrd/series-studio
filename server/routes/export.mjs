@@ -307,10 +307,16 @@ export async function handleExportRoutes(ctx) {
       return send(res, 404, { error: `set directory not found: ${setName}` });
     }
     const files = readdirSync(setDir);
-    const images = [];
+    let images = [];
     for (const f of files) {
       const m = f.match(/^(\d+)\.(png|jpe?g|webp)$/i);
       if (m) images.push({ edition: Number(m[1]), path: join(setDir, f), file: f });
+    }
+    if (url.searchParams.get("onlyKeep") === "1" || url.searchParams.get("onlyKeep") === "true") {
+      const marks = readMarks(setName);
+      const keeps = images.filter((img) => img.edition === 0 || marks[String(img.edition)] === "keep");
+      const hasAnyKeep = Object.values(marks).some((v) => v === "keep");
+      images = hasAnyKeep ? keeps : images.filter((img) => marks[String(img.edition)] !== "redo");
     }
     if (!images.length) {
       return send(res, 400, { error: `no image files found in set: ${setName}` });

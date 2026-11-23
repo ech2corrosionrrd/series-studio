@@ -18,6 +18,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, wri
 import { dirname, extname, isAbsolute, join, relative, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensurePng, imageFormat } from "../src/png-normalize.mjs";
+import { dnaKeysFromItems } from "../src/recipes.mjs";
 import { buildRecipes, dna, duplicates, loadTraitsFromPreset, validatePreset, validatePresetSemantics, validateArchive, lintPrompt, lintPrompts, computeRarity, collectConflicts, checkImageFile, filterRedoEditions, getTelegramConfig } from "../src/index.mjs";
 import { quoteStage } from "../src/platform/stage-pricing.mjs";
 import { readSetLineage } from "../src/set-lineage.mjs";
@@ -738,7 +739,7 @@ function loadTemplateById(id) {
 
 function makeArchive(preset) {
   const recipes = buildRecipes(preset, { items: preset.overrides || {} });
-  const traitKeys = loadTraitsFromPreset(preset).map((t) => t.key);
+  const traitKeys = dnaKeysFromItems(loadTraitsFromPreset(preset));
   const dupes = duplicates(recipes, traitKeys);
   const archive = {
     schema: "series-archive/v0",
@@ -945,7 +946,14 @@ function syncGenesisForSet(setName) {
     const setDir = join(P().out, dirName);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) return;
     const preset = presetForSet(dirName);
-    if (genesisEnabled(preset)) syncGenesisImage({ inputDir: P().input, setDir });
+    if (genesisEnabled(preset)) {
+      syncGenesisImage({ inputDir: P().input, setDir });
+    } else if (preset) {
+      // Genesis turned off: remove stale 0.<ext> copies so edition #0 does not leak into Review/export.
+      for (const e of ["png", "jpg", "jpeg", "webp"]) {
+        rmSync(join(setDir, `0.${e}`), { force: true });
+      }
+    }
   } catch (e) {
     console.warn(`[genesis] review sync skipped: ${e.message}`);
   }
@@ -1499,7 +1507,7 @@ async function handleApi(req, res, url) {
   // recipes routes live in server/routes/recipes.mjs.
   if (
     await handleRecipeRoutes({
-      req, res, url, pathname, P, checkPreset, enrichRecipe, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, makeArchive, recipesPayload, traitsEqual,
+      req, res, url, pathname, P, checkPreset, enrichRecipe, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, makeArchive, presetRev, recipesPayload, traitsEqual,
     })
   ) return;
 
@@ -1513,7 +1521,7 @@ async function handleApi(req, res, url) {
   // archives routes live in server/routes/archives.mjs.
   if (
     await handleArchiveRoutes({
-      req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive,
+      req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, presetRev,
     })
   ) return;
 

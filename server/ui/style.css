@@ -415,7 +415,7 @@ tr.edited td:first-child::after { content: " ✎"; color: var(--accent); font-we
 .gallery .tile .meta { padding: 6px 10px; font-size: 13px; }
 .gallery .tile .btns { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
 .gallery .tile .btns .btn { flex: 1 1 calc(50% - 6px); }
-.lightbox { position: fixed; inset: 0; background: #000d; display: grid; place-items: center; z-index: 40; cursor: zoom-out; }
+.lightbox { position: fixed; inset: 0; background: #000d; display: grid; place-items: center; z-index: 60; cursor: zoom-out; }
 .lightbox[hidden] { display: none !important; }
 .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 8px; box-shadow: 0 10px 40px #000; }
 .lightbox .btn { position: absolute; top: 16px; right: 16px; }

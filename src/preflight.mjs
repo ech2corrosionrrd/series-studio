@@ -289,6 +289,16 @@ export function runPreflight(input = {}, env = process.env) {
       ));
       continue;
     }
+    const extRaw = String(img.filename || "").toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || "";
+    const extFmt = extRaw === "jpg" ? "jpeg" : extRaw;
+    if (extFmt && ["png", "jpeg", "webp", "gif"].includes(extFmt) && extFmt !== info.format) {
+      formatBad += 1;
+      push(checks, errors, warnings, "error", "format", L(
+        `Edition #${img.edition}: extension .${extRaw} does not match actual ${info.format.toUpperCase()} bytes (run repair-png)`,
+        `Видання #${img.edition}: розширення .${extRaw} не відповідає байтам ${info.format.toUpperCase()} (запустіть repair-png)`,
+      ));
+      continue;
+    }
     if (info.bytes > maxBytes) {
       formatBad += 1;
       push(checks, errors, warnings, "error", "size", L(
@@ -322,7 +332,7 @@ export function runPreflight(input = {}, env = process.env) {
 
   const perceptual = [];
   for (const img of images) {
-    if (!img?.buffer) continue;
+    if (!img?.buffer || Number(img.edition) === 0) continue;
     const info = sniffImage(img.buffer, img.filename);
     if (info.format !== "png") continue;
     try {

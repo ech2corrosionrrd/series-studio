@@ -217,17 +217,18 @@ export async function handleReviewRoutes(ctx) {
     const recipeMap = new Map((archive?.recipes || []).map((r) => [r.edition, r]));
     const currentMarks = readMarks(dir);
 
-    // Target filtering
+    // Target filtering — Genesis lot (#0) is the base artwork, never AI-triaged or billed
     const mode = String(body.mode || (Array.isArray(body.editions) ? "specific" : "unmarked"));
-    let targetImages = images;
+    const nonGenesis = images.filter((img) => img.edition != null && Number(img.edition) > 0);
+    let targetImages = nonGenesis;
     if (mode === "unmarked") {
-      targetImages = images.filter((img) => img.edition != null && !currentMarks[String(img.edition)]);
+      targetImages = nonGenesis.filter((img) => !currentMarks[String(img.edition)]);
     } else if (mode === "sample") {
       const limit = Math.max(1, Math.min(50, Number(body.limit) || 10));
-      targetImages = images.slice(0, limit);
+      targetImages = nonGenesis.slice(0, limit);
     } else if (mode === "specific" && Array.isArray(body.editions)) {
-      const edSet = new Set(body.editions.map(Number));
-      targetImages = images.filter((img) => img.edition != null && edSet.has(img.edition));
+      const edSet = new Set(body.editions.map(Number).filter((n) => n > 0));
+      targetImages = nonGenesis.filter((img) => edSet.has(img.edition));
     }
 
     // Resolve provider & apiKey
@@ -267,11 +268,22 @@ export async function handleReviewRoutes(ctx) {
     }
 
     const autoApply = Boolean(body.autoApplyMarks);
-    const missingTraits = countMissingTraitFrames(results);
-    writeJsonAtomic(join(setDir, "triage.json"), {
+    const triagePath = join(setDir, "triage.json");
+    let prevResults = [];
+    if (existsSync(triagePath)) {
+      try {
+        const prev = JSON.parse(readFileSync(triagePath, "utf8"));
+        if (Array.isArray(prev?.results)) prevResults = prev.results;
+      } catch { /* start fresh */ }
+    }
+    const mergedMap = new Map(prevResults.map((r) => [r.edition, r]));
+    for (const r of results) mergedMap.set(r.edition, r);
+    const mergedResults = [...mergedMap.values()].sort((a, b) => (a.edition ?? 0) - (b.edition ?? 0));
+    const missingTraits = countMissingTraitFrames(mergedResults);
+    writeJsonAtomic(triagePath, {
       at: new Date().toISOString(),
       provider,
-      results,
+      results: mergedResults,
       missingTraitFrames: missingTraits.frames,
     });
 

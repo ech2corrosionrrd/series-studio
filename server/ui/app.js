@@ -10,7 +10,7 @@ import { renderSystem, setupHints, setupLang, setupSystemPane, stopSystemTimer }
 import { refreshBaseStatus, setupBase } from "./app-base.js";
 import { fillExportSets, fillKitSets, paintDeployCommands, renderPath, restoreWorkspace, setupExport, setupKits, setupPath, showCurationPrice, showStagePrice } from "./app-export.js";
 import { loadGalleryDir, loadGallerySets, renderGallery } from "./app-gallery.js";
-import { paintPilotDefault, refreshCtorLayers, refreshLayersStatus, setupRender } from "./app-generate.js";
+import { fillComposeOver, paintPilotDefault, refreshCtorLayers, refreshLayersStatus, setupRender } from "./app-generate.js";
 import { setupHelp } from "./app-help.js";
 import { fillConstructor, setupConstructor, setupOverview } from "./app-options.js";
 import { escapeHtml, loadPresets, loadTemplates, renderCtorSummary, renderFacts, renderSteps } from "./app-overview.js";
@@ -167,6 +167,10 @@ export function showTab(name) {
     fillExportSets();
     fillArchiveSelect();
     showStagePrice("archive", "x-price", { zip: true });
+    const aiMarkEl = $("x-ai-mark");
+    if (aiMarkEl && !aiMarkEl.dataset.touched && document.body.dataset.seriesMode === "layers") {
+      aiMarkEl.checked = false;
+    }
   }
   if (name === "deploy" || name === "market") {
     fillExportSets().then(() => fillKitSets()).catch(() => {});
@@ -191,6 +195,7 @@ export function showTab(name) {
     paintPilotDefault();
     lockGenerate(true);
     refreshLayersStatus();
+    fillComposeOver();
   }
   if (name === "admin") {
     const current = document.querySelector(".admin-pane.on")?.id?.replace(/^admin-/, "");

@@ -631,7 +631,13 @@ function ctorSnap() {
     return null;
   }
 }
-function ctorUnsaved() {
+let saveCtorImpl = null;
+export async function saveCtorDraft() {
+  if (typeof saveCtorImpl === "function") return saveCtorImpl();
+  return null;
+}
+
+export function ctorUnsaved() {
   const id = ($("c-id")?.value || "").trim();
   if (!id) return false;
   if (!state.presets?.some((p) => p.file === `${id}.json`)) return true; // never saved: there is nothing to build from
@@ -890,13 +896,20 @@ export function setupOverview() {
     const id = $("o-id").value.trim() || slugifyId($("o-name").value.trim());
     if (!id || identityIssues().length) return false;
     if (state.draftFull?.id === id || state.presets?.some((p) => p.file === `${id}.json`)) return false;
-    fillConstructor(newSeriesStarter({
+    const starter = newSeriesStarter({
       id,
       name: $("o-name").value.trim(),
       seed: $("o-seed").value.trim(),
       size: Number($("o-size").value),
       genesis: Boolean($("o-genesis")?.checked),
-    }));
+    });
+    const chosenEngine = $("o-engine")?.value;
+    const chosenStrength = Number($("o-strength")?.value);
+    if (chosenEngine) starter.engine = { ...(starter.engine || {}), default: chosenEngine };
+    if (Number.isFinite(chosenStrength) && chosenStrength > 0) {
+      starter.engine = { ...(starter.engine || {}), strength: chosenStrength };
+    }
+    fillConstructor(starter);
     state.freshSeriesId = id;
     return true;
   }
@@ -981,15 +994,22 @@ export function setupOverview() {
     }
   });
   $("o-start")?.addEventListener("click", async () => {
+    const prevDraft = state.draftFull ? JSON.parse(JSON.stringify(state.draftFull)) : null;
+    let fresh = false;
     try {
       state.afterSaveTab = "base";
-      const fresh = beginFreshSeries();
+      fresh = beginFreshSeries();
       await saveOverviewPreset();
       if (fresh && $("o-msg")) $("o-msg").textContent = `${$("o-msg").textContent} · ${t("home.start.fresh")}`;
       showTab("base");
     } catch (e) {
+      if (fresh && prevDraft && state.projectConfirm) {
+        fillConstructor(prevDraft);
+      }
       $("o-msg").textContent = e.message;
       $("o-msg").className = "small err-msg";
+    } finally {
+      state.afterSaveTab = "";
     }
   });
   $("o-spin")?.addEventListener("click", async () => {
@@ -1096,13 +1116,21 @@ export function setupConstructor() {
       if (!v.ok) throw new Error(`${trait.key}: ${v.errors.join("; ")}`);
     }
     const file = `${preset.id}.json`;
+    const prevCtorFile = $("ctor-file")?.value || "";
+    const confirmCharge = state.projectConfirm === preset.id;
     const overwrite = state.projectOverwrite === preset.id;
-    const editing = $("ctor-file")?.value === file ? file : null;
+    const editing = prevCtorFile === file ? file : null;
     let data;
     try {
       data = await api("/api/preset/save", {
         method: "POST",
-        body: JSON.stringify({ preset, ...(overwrite ? { overwrite: true } : {}), ...(editing ? { editing } : {}), ...saveRevField(file) }),
+        body: JSON.stringify({
+          preset,
+          ...(confirmCharge ? { confirmCharge: true } : {}),
+          ...(overwrite ? { overwrite: true } : {}),
+          ...(editing ? { editing } : {}),
+          ...saveRevField(file),
+        }),
       });
     } catch (e) {
       const code = e.payload?.code;
@@ -1110,21 +1138,32 @@ export function setupConstructor() {
         state.projectOverwrite = preset.id;
         throw new Error(t(code === "project_stale" ? "projects.stale" : "projects.exists", { name: preset.id }));
       }
+      if (code === "project_charge") {
+        state.projectConfirm = preset.id;
+        throw new Error(t("projects.confirm", { cost: e.payload.cost, used: e.payload.used, free: e.payload.free }));
+      }
       throw e;
     }
+    state.projectConfirm = null;
     state.projectOverwrite = null;
     rememberRev(data.file, data.rev);
     ctorSnapshot = ctorSnap();
     setMessage($("ctor-msg"), [{ key: "ctor.msg.saved" }, `: ${data.file}`]);
     $("ctor-msg").className = "small ok-msg";
+    if (data.project?.charged) refreshAccount();
     await loadPresets();
     if ($("r-preset")) $("r-preset").value = data.file;
     if ($("ctor-file")) $("ctor-file").value = data.file;
     renderFacts();
     renderSteps();
     scheduleWorkspaceSave();
+    renderProjects();
+    if (data.project?.new && state.assetsPerProject && state.activeProject && state.activeProject !== data.file) {
+      reloadStudio({ msg: `${t("ctor.msg.saved")}: ${data.file}`, tab: "ctor" });
+    }
     return data;
   }
+  saveCtorImpl = saveCtorPreset;
   $("ctor-save")?.addEventListener("click", async () => {
     try {
       await saveCtorPreset();

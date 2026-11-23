@@ -2,13 +2,14 @@
 // `handleRecipeRoutes` answers true when it handled the request, otherwise the caller carries on with its own routes.
 // What lives inside the studio process (the current project's folders, the wallet, the stage charges) arrives in `ctx`.
 import { buildPrompt, buildRecipes, checkConflicts, collectConflicts, collideArchives, computeRarity, conflictMessage, diffArchives, dna, drySimulate, lintPrompt, lintPrompts, loadTraitsFromPreset, optionsFor } from "../../src/index.mjs";
+import { dnaKeysFromItems } from "../../src/recipes.mjs";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { writeJsonAtomic } from "../../src/fs-safe.mjs";
 import { readBody, send as sendResponse } from "../http.mjs";
 
 export async function handleRecipeRoutes(ctx) {
-  const { req, res, url, pathname, P, checkPreset, enrichRecipe, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, makeArchive, recipesPayload, traitsEqual } = ctx;
+  const { req, res, url, pathname, P, checkPreset, enrichRecipe, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, makeArchive, presetRev, recipesPayload, traitsEqual } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -168,7 +169,8 @@ export async function handleRecipeRoutes(ctx) {
       });
     }
 
-    recipe.dna = dna(recipe.line, recipe.traits, traitKeys);
+    const dnaKeys = dnaKeysFromItems(items);
+    recipe.dna = dna(recipe.line, recipe.traits, dnaKeys);
     recipe.prompt = buildPrompt(recipe.line, recipe.traits, preset, recipe.note || "");
     recipe.edited = !(
       traitsEqual(recipe.traits, recipe.originalTraits) &&
@@ -184,6 +186,8 @@ export async function handleRecipeRoutes(ctx) {
     }
 
     writeJsonAtomic(archivePath, archive);
+    let rev = null;
+    let presetFile = null;
     try {
       const loaded = loadPresetForArchive(archive);
       const overrides = { ...(loaded.preset.overrides || {}) };
@@ -192,10 +196,12 @@ export async function handleRecipeRoutes(ctx) {
       else overrides[key] = { traits: recipe.traits, note: recipe.note || "" };
       loaded.preset.overrides = overrides;
       writeJsonAtomic(loaded.path, loaded.preset);
+      rev = presetRev(loaded.path);
+      presetFile = loaded.file;
     } catch {
       /* the archive still holds the edit if the preset file is missing */
     }
-    return send(res, 200, { ok: true, file: archiveFile, recipe: enrichRecipe(recipe) });
+    return send(res, 200, { ok: true, file: archiveFile, presetFile, rev, recipe: enrichRecipe(recipe) });
   }
 
   if (pathname === "/api/archive/diff" && req.method === "POST") {

@@ -8,7 +8,7 @@ import { applyTips, getLocale, hasKey, t } from "./i18n.js";
 import { showToast } from "./app-account.js";
 import { $, api, showTab, state } from "./app.js";
 import { loadGalleryDir } from "./app-gallery.js";
-import { syncCtorFromOverview } from "./app-options.js";
+import { ctorUnsaved, saveCtorDraft, syncCtorFromOverview } from "./app-options.js";
 import { escapeHtml } from "./app-overview.js";
 import { syncActiveSeries, updateJsonLink } from "./app-recipes.js";
 import { authorshipFromForm, provMessage } from "./app-versions.js";
@@ -35,8 +35,14 @@ function beginnerOn() {
 export function renderPath(activeTab) {
   const box = $("path-steps");
   if (!box) return;
-  document.body.classList.toggle("beginner-on", beginnerOn());
-  if ($("path-adv-note")) $("path-adv-note").hidden = !beginnerOn();
+  const isBeginner = beginnerOn();
+  document.body.classList.toggle("beginner-on", isBeginner);
+  if (isBeginner && state.galleryDir2) {
+    state.galleryDir2 = "";
+    state.galleryImages2 = [];
+    if ($("v-dir2")) $("v-dir2").value = "";
+  }
+  if ($("path-adv-note")) $("path-adv-note").hidden = !isBeginner;
   const phase = phaseForTab(activeTab);
   box.innerHTML = "";
   PATH_PHASES.forEach((p, i) => {
@@ -51,7 +57,7 @@ export function renderPath(activeTab) {
   const idx = PATH_ORDER.indexOf(activeTab);
   const next = idx >= 0 ? PATH_ORDER[idx + 1] : null;
   if (!nextWrap) return;
-  if (!beginnerOn() || activeTab === "admin" || activeTab === "help") {
+  if (!isBeginner || activeTab === "admin" || activeTab === "help") {
     nextWrap.hidden = true;
     return;
   }
@@ -67,7 +73,20 @@ export function renderPath(activeTab) {
   }
   go.hidden = false;
   go.textContent = t("path.next", { step: t(`nav.${next}`) });
-  go.onclick = () => showTab(next);
+  go.onclick = async () => {
+    if (activeTab === "ctor" && ctorUnsaved()) {
+      try {
+        await saveCtorDraft();
+      } catch (e) {
+        if ($("ctor-msg")) {
+          $("ctor-msg").textContent = e.message;
+          $("ctor-msg").className = "small err-msg";
+        }
+        return;
+      }
+    }
+    showTab(next);
+  };
 }
 
 function fmtUsdLoose(n) {
@@ -322,12 +341,14 @@ export async function restoreWorkspace() {
     if (!data.exists || !data.workspace) return;
     const w = data.workspace;
     const ov = w.overview || {};
+    const curId = $("o-id")?.value?.trim() || state.draftFull?.id || "";
+    const sameProject = !curId || !w.presetId || w.presetId === curId;
     if (ov.name && $("o-name") && !$("o-name").value) $("o-name").value = ov.name;
     if (ov.id && $("o-id") && !$("o-id").value) $("o-id").value = ov.id;
     if (ov.seed && $("o-seed") && !$("o-seed").value) $("o-seed").value = ov.seed;
     if (ov.size && $("o-size") && !$("o-size").value) $("o-size").value = ov.size;
-    if (ov.engine && $("o-engine")) $("o-engine").value = ov.engine;
-    if (ov.strength && $("o-strength")) {
+    if (sameProject && ov.engine && $("o-engine")) $("o-engine").value = ov.engine;
+    if (sameProject && ov.strength && $("o-strength")) {
       $("o-strength").value = ov.strength;
       if ($("o-strength-v")) $("o-strength-v").textContent = String(ov.strength);
     }
@@ -387,6 +408,8 @@ async function renderChecklist() {
   }
 }
 
+let previewSeq = 0;
+
 async function updateMetadataPreview() {
   const box = $("x-meta-preview");
   if (!box) return;
@@ -395,6 +418,7 @@ async function updateMetadataPreview() {
     box.textContent = "{}";
     return;
   }
+  const mySeq = ++previewSeq;
   try {
     const profile = $("x-profile")?.value || "opensea";
     const data = await api("/api/export/preview-meta", {
@@ -412,23 +436,31 @@ async function updateMetadataPreview() {
         description: $("x-desc")?.value || "",
       }),
     });
+    if (mySeq !== previewSeq) return;
     box.textContent = JSON.stringify(data.preview, null, 2);
   } catch (e) {
+    if (mySeq !== previewSeq) return;
     box.textContent = JSON.stringify({ error: e.message }, null, 2);
   }
 }
 
 function bundleBody(extra = {}) {
   return {
-    archive: $("x-file")?.value,
+    archive: extra.archive || $("x-file")?.value,
     set: extra.set || $("x-set")?.value,
+    authorship: authorshipFromForm(),
+    aiMark: $("x-ai-mark")?.checked !== false,
     profile: extra.profile || $("x-profile")?.value || "opensea",
+    creatorAddress: $("x-creator-address")?.value?.trim() || "",
+    zeroIndexed: Boolean($("x-zero-index")?.checked),
     onlyKeep: extra.onlyKeep ?? Boolean($("x-onlyKeep")?.checked),
+    upscale: Boolean($("x-upscale")?.checked),
     namePrefix: $("x-namePrefix")?.value || "Series #",
     symbol: $("x-symbol")?.value || "LAB",
     sellerFeeBasisPoints: Number($("x-fee")?.value ?? 500),
     description: $("x-desc")?.value || "",
-    creatorAddress: $("x-creator-address")?.value || "",
+    imageUriPrefix: $("x-uri-prefix")?.value?.trim() || "",
+    animationUriPrefix: $("x-anim-prefix")?.value?.trim() || "",
     locale: getLocale(),
     ...extra,
   };
@@ -686,19 +718,7 @@ export function setupExport() {
       if (!set) throw new Error(t("export.bundle.noSets"));
       const data = await api("/api/export/bundle", {
         method: "POST",
-        body: JSON.stringify({
-          archive,
-          set,
-          authorship: authorshipFromForm(),
-          aiMark: $("x-ai-mark")?.checked !== false,
-          profile: "opensea",
-          onlyKeep: true,
-          namePrefix: $("x-namePrefix")?.value || "Series #",
-          symbol: $("x-symbol")?.value || "LAB",
-          sellerFeeBasisPoints: Number($("x-fee")?.value ?? 500),
-          description: $("x-desc")?.value || "",
-          locale: getLocale(),
-        }),
+        body: JSON.stringify(bundleBody({ archive, set, onlyKeep: true })),
       });
       if (msg) msg.textContent = `${t("export.bundle.ok", { n: fmtNum(data.count), missing: fmtNum((data.missing || []).length) })} · ${t("econ.creditsDebited", { n: fmtNum(data.chargedCredits || 0) })}${unmarkedNote(data)}`;
       showPreflightReport(data.preflight);
@@ -741,7 +761,7 @@ export function setupExport() {
       if (msg) msg.textContent = t("ui.working");
       const data = await api("/api/preflight", {
         method: "POST",
-        body: JSON.stringify(bundleBody({ onlyKeep: true, profile: $("x-profile")?.value || "opensea" })),
+        body: JSON.stringify(bundleBody()),
       });
       showPreflightReport(data.preflight);
       if (msg) msg.textContent = data.ready ? t("preflight.ready") : t("preflight.blocked");
@@ -762,24 +782,7 @@ export function setupExport() {
       if (dl) dl.hidden = true;
       const data = await api("/api/export/bundle", {
         method: "POST",
-        body: JSON.stringify({
-          archive,
-          set,
-          authorship: authorshipFromForm(),
-          aiMark: $("x-ai-mark")?.checked !== false,
-          profile: $("x-profile")?.value || "opensea",
-          creatorAddress: $("x-creator-address")?.value?.trim() || "",
-          zeroIndexed: Boolean($("x-zero-index")?.checked),
-          onlyKeep: Boolean($("x-onlyKeep")?.checked),
-          upscale: Boolean($("x-upscale")?.checked),
-          namePrefix: $("x-namePrefix")?.value || "Series #",
-          symbol: $("x-symbol")?.value || "LAB",
-          sellerFeeBasisPoints: Number($("x-fee")?.value ?? 500),
-          description: $("x-desc")?.value || "",
-          imageUriPrefix: $("x-uri-prefix")?.value?.trim() || "",
-          animationUriPrefix: $("x-anim-prefix")?.value?.trim() || "",
-          locale: getLocale(),
-        }),
+        body: JSON.stringify(bundleBody({ archive, set })),
       });
       if (msg) {
         msg.textContent = `${t("export.bundle.ok", {
@@ -824,7 +827,8 @@ export function setupExport() {
         msg.textContent = t("export.provenance.computing");
         msg.className = "small muted";
       }
-      const res = await api(`/api/export/provenance?set=${encodeURIComponent(set)}`);
+      const onlyKeepParam = $("x-onlyKeep")?.checked ? "&onlyKeep=1" : "";
+      const res = await api(`/api/export/provenance?set=${encodeURIComponent(set)}${onlyKeepParam}`);
       if (res?.provenance?.provenanceHash) {
         const hash = res.provenance.provenanceHash;
         const provBox = $("x-prov-result");
@@ -1265,7 +1269,7 @@ export function setupKits() {
           sellerFeeBasisPoints: Number($("x-fee")?.value ?? 500),
           namePrefix: $("x-namePrefix")?.value || undefined,
           locale: getLocale(),
-          includeHolderLicence: Boolean($("d-holder-on")?.checked),
+          includeHolderLicence: !beginnerOn() && Boolean($("d-holder-on")?.checked),
           holderLicence: $("d-holder")?.value || "",
           rehearsal: document.querySelector('input[name="d-rehearsal"]:checked')?.value === "skip" ? "skip" : "devnet",
         }),

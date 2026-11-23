@@ -253,7 +253,7 @@ export function previewEdition({ archive, items, edition, basePng, layerDir, rea
  */
 export function layersSignature(layerDir, items = []) {
   const h = createHash("sha1");
-  h.update(JSON.stringify((items || []).map((t) => [t.key, t.layerOffset ?? null, t.layerAlign ?? null, (t.options || []).map((o) => [o.value, o.layer ?? null, o.backdrop ?? null])])));
+  h.update(JSON.stringify((items || []).map((t) => [t.key, t.z ?? null, t.layerOffset ?? null, t.layerAlign ?? null, (t.options || []).map((o) => [o.value, o.layer ?? null, o.backdrop ?? null])])));
   const walk = (dir, rel) => {
     let entries = [];
     try {

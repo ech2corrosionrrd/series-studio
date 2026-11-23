@@ -950,13 +950,13 @@
       <p class="muted small" data-i18n="gallery.aside.hint"></p>
       <div id="v-aside-list" class="aside-list"></div>
     </div>
-    <div id="v-lightbox" class="lightbox" hidden>
+    <div id="v-lightbox" class="lightbox" role="dialog" aria-modal="true" data-esc-close hidden>
       <img id="v-lightbox-img" alt="">
       <button type="button" id="v-lightbox-close" class="btn" data-i18n-aria="a11y.close" aria-label="Закрити" data-i18n-tip="ctrl.v-lightbox-close.tip">✕</button>
     </div>
     <div id="ver-overlay" class="overlay" data-esc-close hidden>
       <div class="card ver-card" role="dialog" aria-modal="true" aria-labelledby="ver-title">
-        <h3><span id="ver-title"></span><button type="button" id="ver-close" class="btn small" data-i18n-tip="ctrl.ver-close.tip">✕</button></h3>
+        <h3><span id="ver-title"></span><button type="button" id="ver-close" class="btn small" data-i18n-aria="a11y.close" aria-label="Закрити" data-i18n-tip="ctrl.ver-close.tip">✕</button></h3>
         <p class="muted small" data-i18n="ver.hint"></p>
         <div id="ver-list" class="ver-list"></div>
       </div>
