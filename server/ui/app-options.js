@@ -1190,8 +1190,7 @@ export function setupConstructor() {
     const msg = $("ctor-pack-msg");
     try {
       const curId = $("c-id")?.value?.trim() || "custom-pack";
-      const id = prompt(t("ctor.pack.prompt_id") || "Enter ID for pack:", slugifyId(curId));
-      if (!id) return;
+      const id = slugifyId(curId) || "custom-pack";
       const preset = readConstructor();
       const data = await api("/api/trait-packs/export-from-preset", {
         method: "POST",

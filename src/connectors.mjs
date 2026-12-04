@@ -9,13 +9,57 @@ export const DEFAULT_COMFYUI_URL = "http://127.0.0.1:8188";
 export const DEFAULT_A1111_URL = "http://127.0.0.1:7860";
 export const REQUEST_TIMEOUT_MS = 3 * 60_000;
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
+function sleep(ms, signal = null) {
+  if (signal?.aborted) return Promise.reject(signal.reason || new Error("aborted"));
+  return new Promise((resolve, reject) => {
+    let timer;
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason || new Error("aborted"));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener?.("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  });
 }
 
 async function failText(res) {
   const body = await res.text().catch(() => "");
   return `HTTP ${res.status}: ${body.slice(0, 400)}`;
+}
+
+/**
+ * Download an already-generated image with its own retries and `noRetry: true` on final failure,
+ * so an outer generation retry loop never double-pays for a fresh generation on download hiccups.
+ */
+export async function downloadGeneratedImage(fetchFn, url, { headers, signal, label = "Image", tries = 3 } = {}) {
+  let lastErr;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
+    if (signal?.aborted) throw Object.assign(signal.reason || new Error("aborted"), { noRetry: true });
+    try {
+      const init = {};
+      if (headers) init.headers = headers;
+      if (signal) init.signal = signal;
+      const res = await fetchFn(String(url), init);
+      if (!res.ok) {
+        const msg = `${label} download: ${await failText(res)}`;
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+          throw Object.assign(new Error(msg), { noRetry: true });
+        }
+        throw new Error(msg);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      lastErr = e;
+      if (e?.noRetry || signal?.aborted || attempt >= tries) {
+        throw Object.assign(e instanceof Error ? e : new Error(String(e)), { noRetry: true });
+      }
+      await sleep(1000 * attempt, signal);
+    }
+  }
+  throw Object.assign(lastErr || new Error(`${label} download failed`), { noRetry: true });
 }
 
 // ============================================================================
@@ -28,11 +72,13 @@ export async function falRun({
   key,
   fetch = globalThis.fetch,
   maxWaitMs = REQUEST_TIMEOUT_MS,
+  signal = null,
 }) {
   if (!key) throw new Error("Fal.ai: missing FAL_KEY");
   const auth = { Authorization: `Key ${key}` };
 
   const url = `https://fal.run/${model}`;
+  const reqSig = signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(maxWaitMs)]) : signal || AbortSignal.timeout(maxWaitMs);
   const res = await fetch(url, {
     method: "POST",
     headers: {
@@ -40,6 +86,7 @@ export async function falRun({
       "Content-Type": "application/json",
     },
     body: JSON.stringify(input),
+    signal: reqSig,
   });
 
   if (!res.ok) {
@@ -52,11 +99,7 @@ export async function falRun({
     throw new Error("Fal.ai: no image URL returned in response");
   }
 
-  const imgRes = await fetch(imageUrl);
-  if (!imgRes.ok) {
-    throw new Error(`Fal.ai download: ${await failText(imgRes)}`);
-  }
-  return Buffer.from(await imgRes.arrayBuffer());
+  return downloadGeneratedImage(fetch, imageUrl, { signal, label: "Fal.ai" });
 }
 
 // ============================================================================
@@ -73,6 +116,7 @@ export async function runwareRun({
   model = "runware:100@1",
   inputImage = null,
   strength = 0.7,
+  signal = null,
 }) {
   if (!key) throw new Error("Runware: missing RUNWARE_API_KEY");
 
@@ -100,6 +144,7 @@ export async function runwareRun({
       "Content-Type": "application/json",
     },
     body: JSON.stringify([task]),
+    ...(signal ? { signal } : {}),
   });
 
   if (!res.ok) {
@@ -112,9 +157,7 @@ export async function runwareRun({
   if (item.error) throw new Error(`Runware error: ${item.errorMessage || item.error}`);
 
   if (item.imageURL) {
-    const dl = await fetch(item.imageURL);
-    if (!dl.ok) throw new Error(`Runware download: ${await failText(dl)}`);
-    return Buffer.from(await dl.arrayBuffer());
+    return downloadGeneratedImage(fetch, item.imageURL, { signal, label: "Runware" });
   }
 
   if (item.imageBase64DataURI || item.imageURI) {
@@ -261,6 +304,7 @@ export async function comfyUiPrompt({
   url = DEFAULT_COMFYUI_URL,
   fetch = globalThis.fetch,
   maxWaitMs = REQUEST_TIMEOUT_MS,
+  signal = null,
 }) {
   const cleanUrl = String(url).replace(/\/+$/, "");
   let uploadedImageName = null;
@@ -268,13 +312,14 @@ export async function comfyUiPrompt({
   if (image) {
     const form = new FormData();
     const ext = mime === "image/jpeg" ? "jpg" : "png";
-    const uploadFilename = `series-base-${Date.now()}.${ext}`;
+    const uploadFilename = `series-base-${randomUUID()}.${ext}`;
     form.append("image", new Blob([image], { type: mime }), uploadFilename);
     form.append("overwrite", "true");
 
     const uploadRes = await fetch(`${cleanUrl}/upload/image`, {
       method: "POST",
       body: form,
+      ...(signal ? { signal } : {}),
     });
     if (!uploadRes.ok) throw new Error(`ComfyUI upload failed: ${await failText(uploadRes)}`);
     const uploadData = await uploadRes.json();
@@ -294,6 +339,7 @@ export async function comfyUiPrompt({
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ prompt: workflow, client_id: clientId }),
+    ...(signal ? { signal } : {}),
   });
   if (!promptRes.ok) throw new Error(`ComfyUI queue failed: ${await failText(promptRes)}`);
 
@@ -305,8 +351,8 @@ export async function comfyUiPrompt({
   let finalImageMeta = null;
 
   while (Date.now() < deadline) {
-    await sleep(1500);
-    const histRes = await fetch(`${cleanUrl}/history/${promptId}`);
+    await sleep(1500, signal);
+    const histRes = await fetch(`${cleanUrl}/history/${promptId}`, signal ? { signal } : undefined);
     if (!histRes.ok) continue;
     const history = await histRes.json();
     const item = history[promptId];
@@ -437,9 +483,51 @@ export async function testEngineConnection(engineName, env = process.env, fetch 
           signal: AbortSignal.timeout(4000),
         });
         const pingMs = Date.now() - start;
-        return { engine: eng, online: res.status < 500, pingMs, message: "Fal.ai endpoint accessible" };
+        if (res.status === 401 || res.status === 403) {
+          return { engine: eng, online: false, pingMs, message: `Fal.ai authentication failed (HTTP ${res.status})` };
+        }
+        const ok = res.status < 500;
+        return { engine: eng, online: ok, pingMs, message: ok ? "Fal.ai endpoint accessible" : `HTTP ${res.status}` };
       } catch (err) {
         return { engine: eng, online: false, message: `Fal.ai ping failed: ${err.message}` };
+      }
+    }
+    case "runware": {
+      const key = env.RUNWARE_API_KEY;
+      if (!key) return { engine: eng, online: false, message: "Missing RUNWARE_API_KEY" };
+      try {
+        const res = await fetch("https://api.runware.ai/v1", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify([{ taskType: "authentication", apiKey: key }]),
+          signal: AbortSignal.timeout(4000),
+        });
+        const pingMs = Date.now() - start;
+        if (res.status === 401 || res.status === 403 || !res.ok) {
+          return { engine: eng, online: false, pingMs, message: `HTTP ${res.status}` };
+        }
+        return { engine: eng, online: true, pingMs, message: "Runware API connected" };
+      } catch (err) {
+        return { engine: eng, online: false, message: `Runware connection error: ${err.message}` };
+      }
+    }
+    case "pollinations": {
+      const token = env.POLLINATIONS_API_KEY || env.POLLINATIONS_TOKEN;
+      if (!token) return { engine: eng, online: false, message: "Missing POLLINATIONS_API_KEY" };
+      try {
+        const res = await fetch("https://gen.pollinations.ai/v1/models", {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(4000),
+        });
+        const pingMs = Date.now() - start;
+        return {
+          engine: eng,
+          online: res.ok,
+          pingMs,
+          message: res.ok ? "Pollinations API connected" : `HTTP ${res.status}`,
+        };
+      } catch (err) {
+        return { engine: eng, online: false, message: `Pollinations connection error: ${err.message}` };
       }
     }
     case "comfyui": {

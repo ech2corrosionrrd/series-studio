@@ -58,8 +58,8 @@ export function renderPacks() {
     const tags = (pack.tags || []).join(", ");
     card.innerHTML = `<b>${escapeHtml(pack.name || pack.id)}</b>
       <span class="tpl-blurb">${escapeHtml(pack.description || "")}</span>
-      <span class="muted small">${escapeHtml(pack.id)} · ${keysN} ${t("ctor.packs.keys")} · ${optsN} ${t("ctor.packs.options")}${tags ? ` · ${escapeHtml(tags)}` : ""}</span>
-      <button type="button" class="btn small" data-id="${escapeHtml(pack.id)}"${tipAttr("ctor.packs.apply")}>${t("ctor.packs.apply")}</button>`;
+      <span class="muted small">${escapeHtml(pack.id)} · ${keysN} ${escapeHtml(t("ctor.packs.keys"))} · ${optsN} ${escapeHtml(t("ctor.packs.options"))}${tags ? ` · ${escapeHtml(tags)}` : ""}</span>
+      <button type="button" class="btn small" data-id="${escapeHtml(pack.id)}"${tipAttr("ctor.packs.apply")}>${escapeHtml(t("ctor.packs.apply"))}</button>`;
     card.querySelector("button").addEventListener("click", () => applyTraitPack(pack.id));
     grid.appendChild(card);
   }
@@ -107,7 +107,7 @@ export function renderTraitChecklist() {
     row.innerHTML = `<label class="pack-key-label">
       <input type="checkbox" data-key="${escapeHtml(key)}" ${enabled ? "checked" : ""}>
       <span class="pack-key-name">${escapeHtml(key)}</span>
-      <span class="muted small">${escapeHtml(trait.type || "")} · ${opts} ${t("ctor.packs.options")} · ${escapeHtml(role)}</span>
+      <span class="muted small">${escapeHtml(trait.type || "")} · ${opts} ${escapeHtml(t("ctor.packs.options"))} · ${escapeHtml(role)}</span>
     </label>
     <button type="button" class="btn small pack-key-edit" data-edit-key="${escapeHtml(key)}"${tipAttr("ctor.options.editKey")}>${escapeHtml(t("ctor.options.editKey"))}</button>`;
     row.querySelector("input").addEventListener("change", (ev) => toggleTraitKey(key, ev.target.checked));

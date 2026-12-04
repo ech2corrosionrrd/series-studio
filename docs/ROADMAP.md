@@ -7,7 +7,7 @@
 
 Папка на диску може лишатись `series-studio`; основний лендінг та робочий домен: [studio.w3ir.io](https://studio.w3ir.io) · staging: [lab.w3ir.io](https://lab.w3ir.io) (може відставати від `main`). **У разі високого попиту на сервіс (масштабування), для нього буде виділено окреме доменне ім'я та повністю ізольований хостинг.**
 
-Джерело ідей: `C:\Gremlins\gremlin-nft`  
+Джерело ідей: `C:\Projects\Gremlins\gremlin-nft`  
 **Не** є форком GFAM; lore / treasury / мінт з головної — поза scope Lab.
 
 ## Принципи

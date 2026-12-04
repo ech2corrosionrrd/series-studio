@@ -122,6 +122,7 @@ const PATTERNS = [
   [/^Not enough credits: need (\S+), balance (\S+)\b/, "api.credits", (m) => ({ needed: m[1], balance: m[2] })],
   [/^Invalid ZIP file format: (.+)$/, "api.badZip", (m) => ({ msg: m[1] })],
   [/^Security violation: dangerous path in zip: (.+)$/, "api.zipPath", (m) => ({ name: m[1] })],
+  [/^ZIP has too many entries \(max (.+)\)$/, "api.zipTooMany", (m) => ({ max: m[1] })],
   [/^Invalid JSON: (.+)$/, "api.badJson", (m) => ({ msg: m[1] })],
   [/^invalid or missing (.+)$/, "api.badHeader", (m) => ({ name: m[1] })],
   [/^(.+) not found$/, "api.namedMissing", (m) => ({ name: m[1] })],

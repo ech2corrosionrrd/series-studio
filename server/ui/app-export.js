@@ -875,7 +875,7 @@ export function setupExport() {
       if (msg) msg.textContent = t("export.bundle.noSets");
       return;
     }
-    const trigger = window.prompt(t("export.dataset.prompt"), "") ?? "";
+    const trigger = ($("x-namePrefix")?.value || "").replace(/#\s*$/, "").trim();
     try {
       if (msg) {
         msg.textContent = t("export.dataset.creating");
@@ -956,16 +956,37 @@ export function setupExport() {
   });
 
   applyProfileUi();
+  syncStorageStatus();
+  setTimeout(() => {
+    updateMetadataPreview();
+    updateReleaseHub();
+  }, 200);
+}
+
+let storageStatusLoaded = false;
+
+export function syncStorageStatus() {
+  const me = state.account;
+  if (!me) return;
+  if (me.mode === "public" && !me.admin) {
+    irysKeyPresent = Boolean(me.irysReady);
+    applyProfileUi();
+    return;
+  }
+  if (storageStatusLoaded) return;
+  storageStatusLoaded = true;
   api("/api/storage/status")
     .then((st) => {
       irysKeyPresent = Boolean(st?.irys?.present);
       applyProfileUi();
     })
-    .catch(() => {});
-  setTimeout(() => {
-    updateMetadataPreview();
-    updateReleaseHub();
-  }, 200);
+    .catch(() => {
+      storageStatusLoaded = false;
+      if (typeof me.irysReady === "boolean") {
+        irysKeyPresent = me.irysReady;
+        applyProfileUi();
+      }
+    });
 }
 
 /** Texts of the Export tab that are written once from the profile and the server status: repaint them after a language switch. */
@@ -1116,7 +1137,15 @@ async function applyLicenceTemplate() {
   const rawChain = $("d-chain")?.value || "solana";
   const chain = rawChain === "solana-legacy" ? "solana" : rawChain;
   const model = $("d-licence")?.value || "statement";
-  if (area.dataset.dirty === "1" && area.value.trim() && !window.confirm(t("advisor.licence.confirm"))) return;
+  if (area.dataset.dirty === "1" && area.value.trim()) {
+    if (area.dataset.overwriteArmed !== "1") {
+      area.dataset.overwriteArmed = "1";
+      showToast(t("advisor.licence.confirm"));
+      setTimeout(() => { delete area.dataset.overwriteArmed; }, 6000);
+      return;
+    }
+    delete area.dataset.overwriteArmed;
+  }
   const q = new URLSearchParams({
     chain,
     locale: getLocale(),

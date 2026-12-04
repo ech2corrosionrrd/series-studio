@@ -20,7 +20,7 @@ const setImageBytes = (dir) => {
 };
 
 export async function handleExportRoutes(ctx) {
-  const { req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel } = ctx;
+  const { req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, noteDiskWrite, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -203,6 +203,7 @@ export async function handleExportRoutes(ctx) {
         try { unlinkSync(join(bundlesDir(), result.file)); } catch { /* already gone */ }
         throw e;
       }
+      try { noteDiskWrite(statSync(join(bundlesDir(), result.file)).size); } catch { /* best-effort */ }
       return send(res, 200, {
         ok: true,
         ready: result.ready === true,
@@ -347,6 +348,11 @@ export async function handleExportRoutes(ctx) {
     const format = body.format === "prose" ? "prose" : "tags";
     const onlyKeep = body.onlyKeep === undefined ? false : Boolean(body.onlyKeep);
 
+    try {
+      assertWalletDisk(setImageBytes(setDir));
+    } catch (e) {
+      return send(res, e.status || 413, { error: String(e.message || e), code: e.extra?.code || "disk_quota", ...(e.extra || {}) });
+    }
     mkdirSync(bundlesDir(), { recursive: true });
     const zipName = `dataset-${archive.presetId || "series"}-${setName}-${Date.now().toString(36)}.zip`;
     const outPath = join(bundlesDir(), zipName);
@@ -364,6 +370,7 @@ export async function handleExportRoutes(ctx) {
           outPath,
         },
       });
+      try { noteDiskWrite(statSync(outPath).size); } catch { /* best-effort */ }
       return send(res, 200, {
         ok: true,
         file: zipName,

@@ -369,25 +369,39 @@ function setupLayersUpload() {
  * Гібрид типовий, коли шари завантажені: без власного вибору автора береться найновіший набір кадрів ШІ
  * (або `prefer` одразу після генерації).
  */
+let composeOverReq = 0;
+
 export async function fillComposeOver(prefer = "") {
   const sel = $("g-compose-over");
   if (!sel) return;
+  const myReq = ++composeOverReq;
+  const initialVal = sel.value;
+  const initialPicked = sel.dataset.picked || "";
   // the price of composing every frame of the series: by the frame, shown before the button is pressed
   const frames = Number(state.recipes?.length || 0);
   if (frames > 0) showStagePrice("compose", "g-compose-price", { count: frames });
   else if ($("g-compose-price")) $("g-compose-price").textContent = "";
   const isLayersOnly = document.body.dataset.seriesMode === "layers";
-  const keep = prefer || (isLayersOnly ? "" : sel.value);
   try {
     const data = await api("/api/sets");
+    if (myReq !== composeOverReq) return;
+    const userChanged = sel.value !== initialVal || (sel.dataset.picked || "") !== initialPicked;
+    const effectiveKeep = prefer || (userChanged ? sel.value : (isLayersOnly ? "" : sel.value));
     const sets = (data.sets || []).filter((x) => !String(x.dir).endsWith("-layers") && x.dir !== "layers");
     sel.innerHTML = [`<option value="">${escapeHtml(t("render.layers.overBase"))}</option>`]
       .concat(sets.map((x) => `<option value="${escapeHtml(x.dir)}">${escapeHtml(t("render.layers.overSet", { dir: x.dir, count: x.count }))}</option>`))
       .join("");
-    if (isLayersOnly && !sel.dataset.picked) sel.value = "";
-    else if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
-    else if (!keep && !sel.dataset.picked && state.hasLayers && sets.length) sel.value = sets[0].dir;
+    if (userChanged) {
+      sel.value = [...sel.options].some((o) => o.value === effectiveKeep) ? effectiveKeep : "";
+    } else if (isLayersOnly && !sel.dataset.picked) {
+      sel.value = "";
+    } else if (effectiveKeep && [...sel.options].some((o) => o.value === effectiveKeep)) {
+      sel.value = effectiveKeep;
+    } else if (!effectiveKeep && !sel.dataset.picked && state.hasLayers && sets.length) {
+      sel.value = sets[0].dir;
+    }
   } catch {
+    if (myReq !== composeOverReq) return;
     sel.innerHTML = `<option value="">${escapeHtml(t("render.layers.overBase"))}</option>`;
   }
 }

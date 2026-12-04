@@ -40,9 +40,9 @@ note_status() {
   elif [ "$offsite" = true ]; then
     oat=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   fi
-  h=$(ls -1d "$DEST"/hourly/*/ 2>/dev/null | wc -l)
-  d=$(ls -1d "$DEST"/daily/*/ 2>/dev/null | wc -l)
-  w=$(ls -1d "$DEST"/weekly/*/ 2>/dev/null | wc -l)
+  h=$(find "$DEST/hourly" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  d=$(find "$DEST/daily" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  w=$(find "$DEST/weekly" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
   bytes=$(du -sb "$DEST" 2>/dev/null | cut -f1)
   printf '{"at":"%s","ok":%s,"kind":"%s","offsite":%s,"offsiteAt":"%s","hourly":%s,"daily":%s,"weekly":%s,"bytes":%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ok" "$kind" "$offsite" "$oat" "${h:-0}" "${d:-0}" "${w:-0}" "${bytes:-0}" \
@@ -108,7 +108,15 @@ backup_node "$lab" /data/users.db "$WORK/series-lab/users.db"
 for f in genesis_mints.json vault_catalog.json; do
   [ -f "$DATA/$f" ] && cp -a "$DATA/$f" "$WORK/series-lab/$f"
 done
-[ -d "$DATA/users" ] && cp -a "$DATA/users" "$WORK/series-lab/users"
+if [ -d "$DATA/users" ]; then
+  # Skip regenerable archives, trash, and thumbnail caches so backups fit within VPS & R2 limits.
+  tar -C "$DATA" \
+    --exclude='users/*/out/bundles/*.zip' \
+    --exclude='users/*/*/out/bundles/*.zip' \
+    --exclude='*/trash' \
+    --exclude='*/.thumbs' \
+    -cf - users | tar -C "$WORK/series-lab" -xf -
+fi
 
 slot="$DEST/daily/$STAMP"
 mkdir -p "$slot"
@@ -146,7 +154,11 @@ if [ -z "$rclone_bin" ]; then
   fi
 fi
 archive="$WORK/users-$STAMP.tar.gz.enc"
-tar -C "$slot" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "$archive"
+tar -C "$slot" \
+  --exclude='*/out/bundles/*.zip' \
+  --exclude='*/trash' \
+  --exclude='*/.thumbs' \
+  -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_PASSPHRASE -out "$archive"
 "$rclone_bin" copy "$archive" "$remote" --retries 3
 note "offsite uploaded $(basename "$archive") -> $remote"
 # Хмарні копії накопичувались би вічно: лишаємо BACKUP_REMOTE_KEEP_DAYS днів (60; 0 = не чистити).

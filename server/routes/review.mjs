@@ -14,7 +14,7 @@ import { writeVisibilityAck } from "../../src/trait-visibility.mjs";
 import { send as sendResponse } from "../http.mjs";
 
 export async function handleReviewRoutes(ctx) {
-  const { req, res, url, pathname, P, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks } = ctx;
+  const { req, res, url, pathname, P, assertSpend, assertWalletDisk, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, noteDiskWrite, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -51,6 +51,7 @@ export async function handleReviewRoutes(ctx) {
     const maxBytes = Math.max(100_000, Math.min(20 * 1024 * 1024, Number(body.maxBytes) || COMPRESS_TARGET_BYTES));
     const dryRun = Boolean(body.dryRun);
     if (!dryRun && !(await loadSharp())) return send(res, 400, { error: "sharp_not_installed", sharp: false });
+    if (!dryRun) assertWalletDisk(65_536);
     const report = await compressSet(setDir, { maxBytes, dryRun });
     return send(res, 200, { ok: true, dir: dirName, dryRun, ...report });
   }
@@ -149,7 +150,7 @@ export async function handleReviewRoutes(ctx) {
   }
 
   if (pathname === "/api/marks" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readBody(req, 1024 * 1024);
     if (!body.dir) return send(res, 400, { error: "dir required" });
     const dir = safeSetName(body.dir);
     let marks = readMarks(dir);
@@ -163,7 +164,10 @@ export async function handleReviewRoutes(ctx) {
     } else {
       return send(res, 400, { error: "marks object or edition+mark required" });
     }
+    const estBytes = Buffer.byteLength(JSON.stringify(marks), "utf8");
+    assertWalletDisk(estBytes);
     writeMarks(dir, marks);
+    noteDiskWrite(estBytes);
     return send(res, 200, { ok: true, dir, marks });
   }
 
@@ -254,8 +258,11 @@ export async function handleReviewRoutes(ctx) {
       imagePath: join(P().out, dir, img.file),
       recipe: img.edition != null ? recipeMap.get(img.edition) : undefined,
     }));
-    const triageCharge = provider !== "heuristic" && items.length
-      ? chargeCredits({ engine: provider, credits: items.length * visionCreditCost(), note: "ai triage", rateLimited: false })
+    const perFrameCost = visionCreditCost();
+    const isPaidTriage = !String(provider || "").toLowerCase().startsWith("heuristic") && items.length > 0;
+    if (isPaidTriage) assertSpend(items.length * 0.01);
+    const triageCharge = isPaidTriage
+      ? chargeCredits({ engine: provider, credits: items.length * perFrameCost, note: "ai triage", rateLimited: false })
       : null;
 
     const concurrency = Math.max(1, Math.min(4, Number(body.concurrency) || 2));
@@ -265,6 +272,13 @@ export async function handleReviewRoutes(ctx) {
     } catch (e) {
       refundCharge(triageCharge);
       throw e;
+    }
+    if (triageCharge && perFrameCost > 0) {
+      const nonVision = results.filter((r) => r?.mode !== "vision").length;
+      if (nonVision > 0) {
+        const refundAmt = Math.min(triageCharge.amount, nonVision * perFrameCost);
+        if (refundAmt > 0) refundCharge({ ...triageCharge, amount: refundAmt });
+      }
     }
 
     const autoApply = Boolean(body.autoApplyMarks);

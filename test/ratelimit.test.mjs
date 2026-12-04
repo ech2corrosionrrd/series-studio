@@ -27,17 +27,24 @@ test("ratelimit: rateLimit throws 429 when exhausted", () => {
   assert.throws(() => rateLimit(r, "t", 1), (e) => e.status === 429);
 });
 
-test("ratelimit: client IP prefers CF-Connecting-IP, trusts X-Forwarded-For only on request", () => {
-  const saved = process.env.RATE_LIMIT_TRUST_XFF;
+test("ratelimit: client IP ignores proxy headers by default and trusts CF/XFF only when configured", () => {
+  const savedXff = process.env.RATE_LIMIT_TRUST_XFF;
+  const savedCf = process.env.TRUST_CLOUDFLARE;
   try {
     delete process.env.RATE_LIMIT_TRUST_XFF;
-    assert.equal(clientIp(req({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9" })), "1.2.3.4");
+    delete process.env.TRUST_CLOUDFLARE;
+    assert.equal(clientIp(req({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9" })), "10.0.0.5", "CF header ignored without TRUST_CLOUDFLARE=1");
     assert.equal(clientIp(req({ "x-forwarded-for": "9.9.9.9" })), "10.0.0.5", "XFF ignored by default");
+    process.env.TRUST_CLOUDFLARE = "1";
+    assert.equal(clientIp(req({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9" })), "1.2.3.4", "CF header trusted with TRUST_CLOUDFLARE=1");
+    delete process.env.TRUST_CLOUDFLARE;
     process.env.RATE_LIMIT_TRUST_XFF = "1";
     assert.equal(clientIp(req({ "x-forwarded-for": "9.9.9.9, 8.8.8.8" })), "9.9.9.9");
     assert.equal(clientIp({ headers: {}, socket: {} }), "unknown");
   } finally {
-    if (saved === undefined) delete process.env.RATE_LIMIT_TRUST_XFF;
-    else process.env.RATE_LIMIT_TRUST_XFF = saved;
+    if (savedXff === undefined) delete process.env.RATE_LIMIT_TRUST_XFF;
+    else process.env.RATE_LIMIT_TRUST_XFF = savedXff;
+    if (savedCf === undefined) delete process.env.TRUST_CLOUDFLARE;
+    else process.env.TRUST_CLOUDFLARE = savedCf;
   }
 });

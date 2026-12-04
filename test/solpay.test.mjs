@@ -110,7 +110,7 @@ describe("Solana direct USDC orders", () => {
     assert.equal(r2.credited.length, 0);
     assert.equal(billing.getBalance(wallet, db), before1 + 400, "credited exactly once");
     assert.equal(db.prepare("SELECT status FROM sol_orders WHERE id = ?").get(o.id).status, "paid");
-    assert.ok(db.prepare("SELECT 1 FROM payments WHERE tx_id = 'sol:sigOk'").get());
+    assert.ok(db.prepare("SELECT 1 FROM payments WHERE tx_id = 'sol:sigOk:0'").get());
     assert.ok(db.prepare("SELECT 1 FROM transactions WHERE wallet_address = ? AND kind = 'payment'").get(wallet));
   });
 

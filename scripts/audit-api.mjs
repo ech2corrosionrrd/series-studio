@@ -25,6 +25,7 @@ function snippetAround(src, needle, radius = 350) {
   return src.slice(Math.max(0, i - 80), i + radius);
 }
 
+const missingServerRoutes = [];
 for (const [path, required] of endpoints) {
   const ui = snippetAround(app, path);
   const srv = snippetAround(server, `pathname === "${path}"`) || snippetAround(server, `pathname === '${path}'`);
@@ -38,7 +39,10 @@ for (const [path, required] of endpoints) {
     if (ui.includes("images:") || ui.includes("images ")) console.log("  WARN UI may use images");
     if (path.includes("bundle") && ui.includes("dir:") && !ui.includes("set:")) console.log("  WARN bundle uses dir not set");
   }
-  if (!srv) console.log("  SERVER: not found");
+  if (!srv) {
+    console.log("  SERVER: not found");
+    missingServerRoutes.push(path);
+  }
 }
 
 // Find help.s*.do / oops continuity
@@ -71,5 +75,11 @@ function dupKeys(path) {
   }
   return dups;
 }
-console.log("\n=== duplicate keys uk ===", dupKeys("./server/ui/locales/uk.js"));
-console.log("=== duplicate keys en ===", dupKeys("./server/ui/locales/en.js"));
+const ukDups = dupKeys("./server/ui/locales/uk.js");
+const enDups = dupKeys("./server/ui/locales/en.js");
+console.log("\n=== duplicate keys uk ===", ukDups);
+console.log("=== duplicate keys en ===", enDups);
+if (ukDups.length || enDups.length || missingServerRoutes.length) {
+  console.error(`\naudit:api FAILED (uk dups: ${ukDups.length}, en dups: ${enDups.length}, missing routes: ${missingServerRoutes.length})`);
+  process.exit(1);
+}

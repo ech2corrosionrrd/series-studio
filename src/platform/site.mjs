@@ -7,10 +7,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { referralCodeFor } from "./billing.mjs";
-import { shortWallet } from "./wallet.mjs";
+import { normalizeAddr, shortWallet } from "./wallet.mjs";
 
 const SITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "server", "site");
 export const PUBLIC_IMAGE_LIMIT = 60;
+const PUBLIC_MAX_COLLECTIONS_PER_WALLET = () => Math.max(1, Number.parseInt(process.env.PUBLIC_MAX_COLLECTIONS_PER_WALLET || "10", 10) || 10);
+const PUBLIC_MAX_BYTES_PER_WALLET = () => Math.max(1024 * 1024, Number.parseInt(process.env.PUBLIC_MAX_BYTES_PER_WALLET || String(50 * 1024 * 1024), 10) || 50 * 1024 * 1024);
 // Series Lab serves its own pages and images; w3ir.io and ai.w3ir.io belong to other products.
 const PUBLIC_BASE = (process.env.AUTH_URI || "https://lab.w3ir.io").replace(/\/+$/, "");
 const APP_URL = PUBLIC_BASE;
@@ -61,10 +63,59 @@ export function collectionImagePath(slug, filename) {
   return existsSync(p) && statSync(p).isFile() ? p : null;
 }
 
+function dirSizeBytes(dir) {
+  if (!existsSync(dir)) return 0;
+  let total = 0;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    try {
+      const st = statSync(p);
+      total += st.isDirectory() ? dirSizeBytes(p) : st.size;
+    } catch { /* ignore disappearing files */ }
+  }
+  return total;
+}
+
+function walletPublishedUsage(ownerNorm) {
+  const dir = publicDir();
+  if (!ownerNorm || !existsSync(dir)) return { count: 0, bytes: 0, slugs: [] };
+  let count = 0;
+  let bytes = 0;
+  const slugs = [];
+  for (const name of readdirSync(dir)) {
+    const colDir = join(dir, name);
+    try {
+      if (!statSync(colDir).isDirectory()) continue;
+      const mp = join(colDir, "manifest.json");
+      if (!existsSync(mp)) continue;
+      const m = JSON.parse(readFileSync(mp, "utf8"));
+      if (m && typeof m === "object" && m.owner_wallet && normalizeAddr(m.owner_wallet) === ownerNorm) {
+        count += 1;
+        bytes += dirSizeBytes(colDir);
+        slugs.push(name);
+      }
+    } catch { /* ignore malformed manifest */ }
+  }
+  return { count, bytes, slugs };
+}
+
 /** Publishes images under a new unique slug. images: [{name, bytes}] → slug. */
 export function publishCollection(title, images, { subtitle = "", wallet = "", slug = "" } = {}) {
   const valid = images.filter((i) => i.bytes?.length && MEDIA[extname(i.name).toLowerCase()]).slice(0, PUBLIC_IMAGE_LIMIT);
   if (!valid.length) throw new Error("Немає зображень із підтримуваним розширенням для публікації.");
+  const ownerNorm = wallet ? normalizeAddr(wallet) : "";
+  const incomingBytes = valid.reduce((s, i) => s + i.bytes.length, 0);
+  if (ownerNorm) {
+    const usage = walletPublishedUsage(ownerNorm);
+    const maxCols = PUBLIC_MAX_COLLECTIONS_PER_WALLET();
+    const maxBytes = PUBLIC_MAX_BYTES_PER_WALLET();
+    if (usage.count >= maxCols) {
+      throw Object.assign(new Error(`Published collections limit reached (${maxCols})`), { status: 413, extra: { code: "publish_quota", limit: maxCols } });
+    }
+    if (usage.bytes + incomingBytes > maxBytes) {
+      throw Object.assign(new Error(`Published gallery storage limit reached (${Math.round(maxBytes / 1048576)} MB)`), { status: 413, extra: { code: "publish_quota", limit: maxBytes } });
+    }
+  }
   const base = slugify(slug || title);
   let final = base;
   for (let n = 2; existsSync(join(publicDir(), final)); n++) final = `${base}-${n}`;
@@ -84,12 +135,25 @@ export function publishCollection(title, images, { subtitle = "", wallet = "", s
     title: (String(title || "").trim() || "Untitled collection").slice(0, 120),
     subtitle: String(subtitle || "").trim().slice(0, 200),
     wallet_short: shortWallet(wallet),
+    ...(ownerNorm ? { owner_wallet: ownerNorm } : {}),
     ref_code: refCode,
     images: names,
     created_at: new Date().toISOString().replace(/\.(\d{3})Z$/, ".$1000+00:00"),
   };
   writeFileSync(join(publicDir(), final, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
   return final;
+}
+
+/** Delete every published collection under data/public/ owned by `wallet`. Returns how many were removed. */
+export function deleteWalletCollections(wallet) {
+  const ownerNorm = wallet ? normalizeAddr(wallet) : "";
+  if (!ownerNorm) return 0;
+  const usage = walletPublishedUsage(ownerNorm);
+  let removed = 0;
+  for (const s of usage.slugs) {
+    if (deleteCollection(s)) removed += 1;
+  }
+  return removed;
 }
 
 const demoWorthy = (m) => (m.images || []).length > 0 && !!String(m.title || "").trim() && !String(m.title).trim().toLowerCase().startsWith("untitled");

@@ -69,13 +69,19 @@ export function decodePngRgba(buf) {
   }
   if (!PNG_DEPTHS[colorType]?.includes(bitDepth)) throw new Error("unsupported png");
   if (!width || !height) throw new Error("empty png");
+  const MAX_PNG_DIM = 16_384;
+  const MAX_PNG_PIXELS = 33_554_432; // 32 MP hard ceiling against PNG decompression bombs
+  if (width > MAX_PNG_DIM || height > MAX_PNG_DIM || width * height > MAX_PNG_PIXELS) {
+    throw new Error("png too large");
+  }
   if (colorType === 3 && (!palette || palette.length < 3)) throw new Error("png has no palette");
   const channels = PNG_CHANNELS[colorType];
   const bpp = Math.max(1, (channels * bitDepth) >> 3); // bytes per pixel for filtering; 1 below 8 bits
   const stride = Math.ceil((width * channels * bitDepth) / 8);
-  const inflated = inflateSync(Buffer.concat(idat));
   const rowSize = stride + 1;
-  if (inflated.length < rowSize * height) throw new Error("truncated png");
+  const expectedBytes = rowSize * height;
+  const inflated = inflateSync(Buffer.concat(idat), { maxOutputLength: expectedBytes + 1024 });
+  if (inflated.length < expectedBytes) throw new Error("truncated png");
   const raw = Buffer.alloc(stride * height);
   let prev = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {

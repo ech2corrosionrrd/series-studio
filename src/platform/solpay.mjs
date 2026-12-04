@@ -109,7 +109,14 @@ export function createSolOrder(wallet, packageId, { db = openDb(), env = process
     const open = db.prepare("SELECT COUNT(*) AS n FROM sol_orders WHERE wallet_address = ? AND status = 'pending' AND created_at >= ?").get(wallet, cutoff).n;
     if (Number(open) >= MAX_PENDING_PER_WALLET) throw new Error("Забагато незавершених замовлень — дочекайтесь зарахування або спробуйте пізніше.");
     const base = Math.round(pkg.usd * UNIT);
-    const used = new Set(db.prepare("SELECT amount_micro FROM sol_orders WHERE status = 'pending' AND created_at >= ? AND amount_micro BETWEEN ? AND ?").all(cutoff, base + 1, base + MAX_SUFFIX).map((r) => r.amount_micro));
+    const paidCooldown = nowIso(new Date(now.getTime() - 2 * GRACE_MS));
+    const used = new Set(
+      db.prepare(
+        `SELECT amount_micro FROM sol_orders
+         WHERE ((status = 'pending' AND created_at >= ?) OR (status = 'paid' AND COALESCE(paid_at, created_at) >= ?))
+           AND amount_micro BETWEEN ? AND ?`,
+      ).all(cutoff, paidCooldown, base + 1, base + MAX_SUFFIX).map((r) => r.amount_micro),
+    );
     let suffix = 0;
     for (let i = 0; i < 50 && !suffix; i += 1) {
       const s = randomInt(1, MAX_SUFFIX + 1);
@@ -190,28 +197,49 @@ export async function checkSolOrders({ wallet, db = openDb(), env = process.env,
     if (!accounts.length) return { ...result, error: "У гаманця-отримувача ще немає USDC-рахунку — він з'явиться після першого переказу." };
     const set = new Set(accounts);
     const oldest = Math.min(...pending.map((o) => Date.parse(o.created_at))) - GRACE_MS;
+    const PAGE_LIMIT = 40;
+    const MAX_PAGES = 10;
     for (const account of accounts) {
-      const sigs = await call(fetchImpl, env, "getSignaturesForAddress", [account, { limit: 40, commitment: commitment(env) }]);
-      for (const s of sigs || []) {
-        if (s.err || (s.blockTime && s.blockTime * 1000 < oldest)) continue;
-        let parsed = parsedCache.get(s.signature);
-        if (!parsed) {
-          const t = await call(fetchImpl, env, "getTransaction", [s.signature, { encoding: "jsonParsed", commitment: commitment(env), maxSupportedTransactionVersion: 0 }]);
-          if (!t) continue; // not indexed yet — try on the next poll
-          parsed = { blockTimeMs: (t.blockTime || s.blockTime || 0) * 1000, transfers: extractUsdcTransfers(t, set, mint) };
-          if (parsedCache.size >= TX_CACHE_MAX) parsedCache.delete(parsedCache.keys().next().value);
-          parsedCache.set(s.signature, parsed);
-        }
-        result.checked += 1;
-        for (const tr of parsed.transfers) {
-          const order = pending.find((o) => BigInt(o.amount_micro) === tr.amountMicro && parsed.blockTimeMs >= Date.parse(o.created_at) - GRACE_MS);
-          if (!order || order.status !== "pending") continue;
-          if (settleOrder(order, s.signature, { db, notify })) {
-            order.status = "paid";
-            result.credited.push({ id: order.id, credits: order.credits, signature: s.signature });
+      let before;
+      let pages = 0;
+      let reachedOldest = false;
+      while (pages < MAX_PAGES && !reachedOldest) {
+        pages += 1;
+        const opts = { limit: PAGE_LIMIT, commitment: commitment(env), ...(before ? { before } : {}) };
+        const sigs = await call(fetchImpl, env, "getSignaturesForAddress", [account, opts]);
+        if (!Array.isArray(sigs) || !sigs.length) break;
+        for (const s of sigs) {
+          if (s.blockTime && s.blockTime * 1000 < oldest) {
+            reachedOldest = true;
+            continue;
           }
-          break; // one order per signature
+          if (s.err) continue;
+          let parsed = parsedCache.get(s.signature);
+          if (!parsed) {
+            const t = await call(fetchImpl, env, "getTransaction", [s.signature, { encoding: "jsonParsed", commitment: commitment(env), maxSupportedTransactionVersion: 0 }]);
+            if (!t) continue; // not indexed yet — try on the next poll
+            const bt = Number(t.blockTime || s.blockTime || 0);
+            parsed = { blockTimeMs: bt * 1000, transfers: extractUsdcTransfers(t, set, mint) };
+            // Never cache unindexed/zero-blockTime transactions; they may gain a blockTime on the next poll.
+            if (bt > 0) {
+              if (parsedCache.size >= TX_CACHE_MAX) parsedCache.delete(parsedCache.keys().next().value);
+              parsedCache.set(s.signature, parsed);
+            }
+          }
+          result.checked += 1;
+          for (let ixIdx = 0; ixIdx < parsed.transfers.length; ixIdx += 1) {
+            const tr = parsed.transfers[ixIdx];
+            const order = pending.find((o) => o.status === "pending" && BigInt(o.amount_micro) === tr.amountMicro && parsed.blockTimeMs >= Date.parse(o.created_at) - GRACE_MS);
+            if (!order) continue;
+            if (settleOrder(order, s.signature, ixIdx, { db, notify })) {
+              order.status = "paid";
+              result.credited.push({ id: order.id, credits: order.credits, signature: s.signature });
+            }
+          }
         }
+        const lastSig = sigs[sigs.length - 1]?.signature;
+        if (sigs.length < PAGE_LIMIT || !lastSig || lastSig === before) break;
+        before = lastSig;
       }
     }
     return result;
@@ -220,16 +248,33 @@ export async function checkSolOrders({ wallet, db = openDb(), env = process.env,
   }
 }
 
-/** Credits the order exactly once (payments.tx_id is the guard). */
-function settleOrder(order, signature, { db, notify }) {
-  const txId = `sol:${signature}`;
-  const credited = recordPayment(txId, order.wallet_address, order.credits, order.price_usd, { db, notify });
-  if (!credited) {
-    // Already processed: only mark the order if that payment was for this very wallet/pack.
-    const row = db.prepare("SELECT wallet_address, credits FROM payments WHERE tx_id = ?").get(txId);
-    if (!row || row.wallet_address !== order.wallet_address || row.credits !== order.credits) return false;
-  }
-  db.prepare("UPDATE sol_orders SET status = 'paid', signature = ?, paid_at = ? WHERE id = ? AND status = 'pending'").run(signature, nowIso(), order.id);
+/** Credits the order exactly once inside a single SQLite transaction (payments.tx_id is the guard). */
+function settleOrder(order, signature, ixIdx = 0, { db, notify }) {
+  const txId = `sol:${signature}:${ixIdx}`;
+  const legacyTxId = ixIdx === 0 ? `sol:${signature}` : null;
+  let pendingNotify = null;
+  const credited = tx(db, () => {
+    if (legacyTxId) {
+      const legacy = db.prepare("SELECT wallet_address, credits FROM payments WHERE tx_id = ?").get(legacyTxId);
+      if (legacy) {
+        if (legacy.wallet_address === order.wallet_address && legacy.credits === order.credits) {
+          db.prepare("UPDATE sol_orders SET status = 'paid', signature = ?, paid_at = ? WHERE id = ? AND status = 'pending'").run(signature, nowIso(), order.id);
+        }
+        return false;
+      }
+    }
+    const ok = recordPayment(txId, order.wallet_address, order.credits, order.price_usd, {
+      db,
+      notify: notify ? (msg) => { pendingNotify = msg; } : undefined,
+    });
+    if (!ok) {
+      const row = db.prepare("SELECT wallet_address, credits FROM payments WHERE tx_id = ?").get(txId);
+      if (!row || row.wallet_address !== order.wallet_address || row.credits !== order.credits) return false;
+    }
+    db.prepare("UPDATE sol_orders SET status = 'paid', signature = ?, paid_at = ? WHERE id = ? AND status = 'pending'").run(signature, nowIso(), order.id);
+    return ok;
+  });
+  if (credited && pendingNotify) notify?.(pendingNotify);
   return credited;
 }
 
@@ -258,9 +303,17 @@ export async function buildUsdcPaymentTransaction(order, payer, { env = process.
   const fromAta = getAssociatedTokenAddressSync(mint, from);
   const toAta = getAssociatedTokenAddressSync(mint, recipient);
 
+  const timeoutMs = Math.max(1000, Number(env.SOLANA_RPC_TIMEOUT || 15) * 1000);
+  const baseFetch = fetchImpl || globalThis.fetch;
+  const timedFetch = (input, init = {}) => {
+    const tSig = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal && AbortSignal.any ? AbortSignal.any([init.signal, tSig]) : init.signal || tSig;
+    return baseFetch(input, { ...init, signal });
+  };
   const connection = new Connection(rpcUrl(env), {
     commitment: commitment(env),
     httpHeaders: solanaRpcHeaders(rpcUrl(env), env),
+    fetch: timedFetch,
   });
 
   // Prefer native Connection RPC (uses Alchemy Origin via httpHeaders).

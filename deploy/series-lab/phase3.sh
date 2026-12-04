@@ -175,7 +175,7 @@ BLOCK=$(cat <<EOF
 
 # Series Lab (deploy/series-lab/Caddyfile.staging in series-studio)
 http://$SERVICE_HOST {
-	reverse_proxy serieslab:5344
+	redir https://$SERVICE_HOST{uri} 301
 }
 https://$SERVICE_HOST {
 	import origin_tls

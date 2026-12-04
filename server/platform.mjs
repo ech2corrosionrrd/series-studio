@@ -96,7 +96,7 @@ export function sessionWallet(req) {
 }
 
 /** Secure cookies on a public host. Loopback is plain http, so the session cookie stays usable there. */
-function secureCookies() {
+export function secureCookies() {
   if (process.env.AUTH_COOKIE_INSECURE === "1") return false;
   if (process.env.AUTH_COOKIE_INSECURE === "0") return true;
   const h = String(process.env.HOST || "127.0.0.1").toLowerCase();

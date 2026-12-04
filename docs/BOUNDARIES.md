@@ -3,7 +3,7 @@
 | | Gremlin Family (GFAM) | **Series Lab** (ця папка) |
 |--|----------------------|---------------------------|
 | Мета | Випустити / допиляти NFT-колекцію GFAM | Двигун серій |
-| Репо / папка | `gremlin-nft` | `C:\Gremlins\series-studio` (`series-lab`) |
+| Репо / папка | `gremlin-nft` | `C:\Projects\Gremlins\series-studio` (`series-lab`) |
 | Бренд | Gremlin Family / GFAM | Series Lab by W3IR · `studio.w3ir.io` |
 | Base | Father/Mother канон GFAM | **Базова картинка(и) серії** (будь-який реф) |
 | Логін майстерні | ключ `gnft_…` | Повний вхід гаманцем, сесія `w3ir_session`. Localhost — лише де стоїть сервер розробки |

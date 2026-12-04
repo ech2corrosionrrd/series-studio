@@ -173,7 +173,7 @@ export async function completeWalletSignIn(wallet, { db = openDb(), balanceCheck
     const g = check.ok ? welcomeGrant(db) : { amount: 0, note: WELCOME_NOTE };
     db.prepare("INSERT INTO users (wallet_address, credits_balance, created_at, verified_at) VALUES (?, ?, ?, ?)").run(wallet, g.amount, now, now);
     if (g.amount) logTransaction(db, wallet, "welcome", g.amount, { note: g.note });
-    return { welcomed: true, balance: g.amount, denied: !g.amount && !check.unknown };
+    return { welcomed: g.amount > 0, balance: g.amount, denied: !g.amount && !check.unknown };
   });
   if (result.denied) recordFunnelEvent(wallet, "welcome_denied", null, db);
   else if (check.unknown) recordFunnelEvent(wallet, "welcome_check_failed", null, db);
@@ -296,7 +296,8 @@ export function checkGenerationRate(wallet, db = openDb()) {
 }
 
 // ── Referrals ────────────────────────────────────────────────────────────────
-export const referralBonusCredits = () => envInt("REFERRAL_BONUS_CREDITS", 50);
+// Default 25 credits keeps the $4.99 Start pack above the $0.03/cr margin floor even with welcome credits.
+export const referralBonusCredits = () => envInt("REFERRAL_BONUS_CREDITS", 25);
 
 /** Deterministic opaque code (HMAC, base32, 10 chars). */
 export function referralCodeFor(wallet, db = openDb()) {

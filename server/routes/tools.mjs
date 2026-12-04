@@ -4,13 +4,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { formatEnginePrompt, runChecklist, sendTelegramNotification, sendTelegramTest } from "../../src/index.mjs";
 import { isAdmin } from "../../src/platform/ops.mjs";
+import { rateLimit } from "../../src/platform/ratelimit.mjs";
 import { join } from "node:path";
 import { readTriageDoc, readVisibilityAck } from "../../src/trait-visibility.mjs";
 import { testEngineConnection } from "../../src/connectors.mjs";
 import { readBody, send as sendResponse } from "../http.mjs";
 
 export async function handleToolRoutes(ctx) {
-  const { req, res, url, pathname, P, PUBLIC_MODE, ROOT, baseStatus, currentWallet, listArchives, listSetImages, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, readMarks, readWorkspace, safeSetName, writeWorkspace } = ctx;
+  const { req, res, url, pathname, P, PUBLIC_MODE, ROOT, assertWalletDisk, baseStatus, currentWallet, listArchives, listSetImages, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, noteDiskWrite, readMarks, readWorkspace, safeSetName, writeWorkspace } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -62,6 +63,8 @@ export async function handleToolRoutes(ctx) {
   }
 
   if (pathname === "/api/engines/test" && req.method === "POST") {
+    if (PUBLIC_MODE && !isAdmin(currentWallet())) return send(res, 403, { error: "admin only" });
+    rateLimit(req, "admin_diag", Math.max(1, Number.parseInt(process.env.ADMIN_DIAG_RATE_LIMIT || "20", 10) || 20));
     const body = await readBody(req);
     const eng = body.engine || "fal";
     const result = await testEngineConnection(eng, process.env, globalThis.fetch);
@@ -76,6 +79,8 @@ export async function handleToolRoutes(ctx) {
   }
 
   if (pathname === "/api/doctor" && req.method === "GET") {
+    if (PUBLIC_MODE && !isAdmin(currentWallet())) return send(res, 403, { error: "admin only" });
+    rateLimit(req, "admin_diag", Math.max(1, Number.parseInt(process.env.ADMIN_DIAG_RATE_LIMIT || "20", 10) || 20));
     const { runDoctorDiagnostics } = await import("../../src/doctor.mjs");
     const report = await runDoctorDiagnostics({ rootDir: ROOT, env: process.env });
     return send(res, 200, report);
@@ -147,7 +152,7 @@ export async function handleToolRoutes(ctx) {
   }
 
   if (pathname === "/api/workspace" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readBody(req, 1024 * 1024);
     const prev = readWorkspace() || {};
     if (body.clear) {
       const cleared = writeWorkspace({
@@ -169,7 +174,10 @@ export async function handleToolRoutes(ctx) {
     if (body.overview && typeof body.overview === "object") {
       next.overview = { ...(prev.overview || {}), ...body.overview };
     }
+    const estBytes = Buffer.byteLength(JSON.stringify(next), "utf8");
+    assertWalletDisk(estBytes);
     const saved = writeWorkspace(next);
+    noteDiskWrite(estBytes);
     return send(res, 200, { ok: true, workspace: saved });
   }
 

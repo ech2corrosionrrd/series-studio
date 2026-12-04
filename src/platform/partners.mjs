@@ -182,14 +182,44 @@ export function generateB2bKey(clientName, quota = 500) {
 
 // ── Launchpad bundle inspection ──────────────────────────────────────────────
 const MAX_JSON_MEMBER_BYTES = 2 * 1024 * 1024;
+const MAX_BUNDLE_ENTRIES = 25_000;
+
+function readZipEntryBounded(entry, maxBytes) {
+  return new Promise((resolveBuf, rejectBuf) => {
+    const stream = entry.nodeStream();
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      stream.destroy();
+      rejectBuf(err);
+    };
+    stream.on("data", (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        fail(new Error("zip member too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolveBuf(Buffer.concat(chunks, size));
+    });
+    stream.on("error", fail);
+  });
+}
 
 async function readJsonMember(zip, name) {
   try {
     const f = zip.file(name);
     const size = f?._data?.uncompressedSize;
     if (!f || (Number.isFinite(size) && size > MAX_JSON_MEMBER_BYTES)) return null;
-    const buf = await f.async("nodebuffer");
-    if (buf.length > MAX_JSON_MEMBER_BYTES) return null;
+    const buf = await readZipEntryBounded(f, MAX_JSON_MEMBER_BYTES);
     const data = JSON.parse(buf.toString("utf8"));
     return data && typeof data === "object" && !Array.isArray(data) ? data : null;
   } catch {
@@ -206,6 +236,9 @@ export async function inspectBundleZip(bytes) {
     return { valid: false, error: `Invalid ZIP file format: ${e.message}` };
   }
   const names = Object.keys(zip.files);
+  if (names.length > MAX_BUNDLE_ENTRIES) {
+    return { valid: false, error: `ZIP has too many entries (max ${MAX_BUNDLE_ENTRIES})` };
+  }
   for (const n of names) {
     if (n.startsWith("/") || n.includes("..") || n.includes("\\")) return { valid: false, error: `Security violation: dangerous path in zip: ${n}` };
   }

@@ -5,6 +5,7 @@ import { checkStorageStatus, estimateIrysUpload, uploadToIrys } from "../../src/
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { loadKeys } from "../../src/keys.mjs";
+import { isAdmin } from "../../src/platform/ops.mjs";
 import { rateLimit } from "../../src/platform/ratelimit.mjs";
 import { creditsForUsd } from "../../src/platform/stage-pricing.mjs";
 import { readBody, send as sendResponse } from "../http.mjs";
@@ -12,13 +13,15 @@ import { readBody, send as sendResponse } from "../http.mjs";
 const SOL_USD_FLOOR = 200; // Conservative SOL/USD fallback when DEPLOY_SOL_USD is unset so operator SOL is never underpriced.
 
 export async function handleStorageRoutes(ctx) {
-  const { req, res, url, pathname, P, chargeStage, refundStage, safeSetName } = ctx;
+  const { req, res, url, pathname, P, PUBLIC_MODE, chargeStage, currentWallet, refundStage, safeSetName } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
   };
 
   if (pathname === "/api/storage/status" && req.method === "GET") {
+    if (PUBLIC_MODE && !isAdmin(currentWallet())) return send(res, 403, { error: "admin only" });
+    rateLimit(req, "storage_status", 30);
     loadKeys();
     return send(res, 200, checkStorageStatus(process.env));
   }

@@ -9,7 +9,7 @@
 | **Хост продукту** | `https://studio.w3ir.io` |
 | **Парасолька** | W3IR (`*.w3ir.io`) |
 | **GFAM-студія** | `health.w3ir.io/studio` — **не** зливати з `studio.w3ir.io` |
-| **Папка / slug** | `series-studio` / `C:\Gremlins\series-studio` (пакет `series-lab`) |
+| **Папка / slug** | `series-studio` / `C:\Projects\Gremlins\series-studio` (пакет `series-lab`) |
 | **Schemas** | `series-preset/v0`, `series-archive/v0`, `series-trait-pack/v0` |
 
 У шапці UI: **Series Lab** · by W3IR.

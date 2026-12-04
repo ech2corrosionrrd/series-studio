@@ -119,6 +119,7 @@ describe("F0-1: TMA auth fail-closed, B2B quota, STAGING_KEY purged in prod", ()
       TMA_API_KEY: "",
       GREMLIN_API_KEY: "",
       W3IR_B2B_KEYS: "",
+      REPLICATE_API_TOKEN: "f0-dummy-token",
       HOLDER_SYNC_INTERVAL_SECONDS: "0",
       FULFILLMENT_RECONCILE_INTERVAL_SECONDS: "0",
       NODE_ENV: "production",

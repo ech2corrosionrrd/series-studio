@@ -143,9 +143,9 @@ describe("billing ledger", () => {
     assert.equal(billing.recordPayment("tx-1", invitee, 100, 4.99), true);
     assert.equal(billing.recordPayment("tx-1", invitee, 100, 4.99), false);
     assert.equal(billing.getBalance(invitee), 100);
-    assert.equal(billing.getBalance(referrer), 51);
+    assert.equal(billing.getBalance(referrer), 26);
     assert.equal(billing.recordPayment("tx-2", invitee, 100, 4.99), true);
-    assert.equal(billing.getBalance(referrer), 51, "bonus only for the first payment");
+    assert.equal(billing.getBalance(referrer), 26, "bonus only for the first payment");
   });
 
   test("credit cost margin floor and overrides", () => {

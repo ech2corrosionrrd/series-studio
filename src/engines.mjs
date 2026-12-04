@@ -15,6 +15,7 @@ import {
   runwareRun,
   comfyUiPrompt,
   a1111Run,
+  downloadGeneratedImage,
   DEFAULT_COMFYUI_URL,
   DEFAULT_A1111_URL,
 } from "./connectors.mjs";
@@ -38,11 +39,32 @@ async function failText(res) {
   return `HTTP ${res.status}: ${body.slice(0, 400)}`;
 }
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
+function sleep(ms, signal = null) {
+  if (signal?.aborted) return Promise.reject(signal.reason || new Error("aborted"));
+  return new Promise((resolve, reject) => {
+    let timer;
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason || new Error("aborted"));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener?.("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  });
 }
 
-async function replicateRun(model, input, { fetch, env, maxWaitMs = REPLICATE_MAX_WAIT_MS }) {
+function isPollinationsHost(rawUrl) {
+  try {
+    const h = new URL(String(rawUrl)).hostname.toLowerCase();
+    return h === "pollinations.ai" || h.endsWith(".pollinations.ai");
+  } catch {
+    return false;
+  }
+}
+
+async function replicateRun(model, input, { fetch, env, maxWaitMs = REPLICATE_MAX_WAIT_MS, signal = null }) {
   const token = env.REPLICATE_API_TOKEN;
   if (!token) throw new Error("Replicate: missing REPLICATE_API_TOKEN");
   const auth = { Authorization: `Token ${token}` };
@@ -50,25 +72,28 @@ async function replicateRun(model, input, { fetch, env, maxWaitMs = REPLICATE_MA
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json", Prefer: "wait=60" },
     body: JSON.stringify({ input }),
+    ...(signal ? { signal } : {}),
   });
   if (!create.ok) throw new Error(`Replicate: ${await failText(create)}`);
   let data = await create.json();
   const deadline = Date.now() + maxWaitMs;
   while (["starting", "processing"].includes(data.status) && data.urls?.get) {
+    if (signal?.aborted) {
+      if (data.urls.cancel) await fetch(data.urls.cancel, { method: "POST", headers: auth }).catch(() => {});
+      throw signal.reason || new Error("aborted");
+    }
     if (Date.now() > deadline) {
       if (data.urls.cancel) await fetch(data.urls.cancel, { method: "POST", headers: auth }).catch(() => {});
       throw new Error(`Replicate: timeout after ${Math.round(maxWaitMs / 60_000)} min`);
     }
-    await sleep(1500);
-    const poll = await fetch(data.urls.get, { headers: auth });
+    await sleep(1500, signal);
+    const poll = await fetch(data.urls.get, { headers: auth, ...(signal ? { signal } : {}) });
     if (!poll.ok) throw new Error(`Replicate: ${await failText(poll)}`);
     data = await poll.json();
   }
   if (data.status !== "succeeded") throw new Error(`Replicate: ${data.error ?? data.status}`);
   const url = Array.isArray(data.output) ? data.output[0] : data.output;
-  const img = await fetch(String(url));
-  if (!img.ok) throw new Error(`Replicate download: ${await failText(img)}`);
-  return Buffer.from(await img.arrayBuffer());
+  return downloadGeneratedImage(fetch, url, { signal, label: "Replicate" });
 }
 
 /** Edit / img2img — needs a reference (primary base) image. */
@@ -98,7 +123,7 @@ export const ENGINES = {
     key: "FAL_KEY",
     costUsd: 0.025,
     mode: "edit",
-    async generate({ prompt, image, mime, seed, strength }, { fetch, env }) {
+    async generate({ prompt, image, mime, seed, strength }, { fetch, env, signal = null }) {
       const key = env.FAL_KEY || env.FAL_API_KEY;
       return falRun({
         model: "fal-ai/flux/dev/image-to-image",
@@ -110,6 +135,7 @@ export const ENGINES = {
         },
         key,
         fetch,
+        signal,
       });
     },
   },
@@ -215,7 +241,7 @@ export const ENGINES = {
     key: "POLLINATIONS_API_KEY",
     costUsd: 0.02,
     mode: "edit",
-    async generate({ prompt, image, mime, seed, strength }, { fetch, env }) {
+    async generate({ prompt, image, mime, seed, strength }, { fetch, env, signal = null }) {
       const token = env.POLLINATIONS_API_KEY || env.POLLINATIONS_TOKEN;
       if (!token) throw new Error("Pollinations: missing POLLINATIONS_API_KEY");
       const form = new FormData();
@@ -230,6 +256,7 @@ export const ENGINES = {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: form,
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) throw new Error(`Pollinations: ${await failText(res)}`);
       const ctype = (res.headers.get("content-type") || "").toLowerCase();
@@ -239,9 +266,8 @@ export const ENGINES = {
         if (b64) return Buffer.from(b64, "base64");
         const out = json.data?.[0]?.url || json.url || json.imageURL;
         if (!out) throw new Error(`Pollinations: unexpected JSON`);
-        const img = await fetch(String(out), { headers: { Authorization: `Bearer ${token}` } });
-        if (!img.ok) throw new Error(`Pollinations download: ${await failText(img)}`);
-        return Buffer.from(await img.arrayBuffer());
+        const dlHeaders = isPollinationsHost(out) ? { Authorization: `Bearer ${token}` } : undefined;
+        return downloadGeneratedImage(fetch, out, { headers: dlHeaders, signal, label: "Pollinations" });
       }
       return Buffer.from(await res.arrayBuffer());
     },
@@ -481,16 +507,18 @@ export function engineCtx(env = process.env) {
   };
 }
 
-export async function withRetry(fn, { tries = 4 } = {}) {
+export async function withRetry(fn, { tries = 4, signal = null } = {}) {
   for (let attempt = 1; ; attempt++) {
+    if (signal?.aborted) throw signal.reason || new Error("aborted");
     try {
       return await fn();
     } catch (err) {
-      const text = String(err.message).toLowerCase();
-      const permanent = /insufficient|billing|quota|401|403|invalid api key|payment|missing/.test(text);
+      if (err?.noRetry || err?.name === "AbortError" || signal?.aborted) throw err;
+      const text = String(err.message || err).toLowerCase();
+      const permanent = /insufficient|billing|quota|401|403|invalid api key|payment|missing|aborted|stopped/.test(text);
       const transient = /429|rate limit|timeout|502|503|504|temporarily|fetch failed/.test(text);
       if (permanent || !transient || attempt >= tries) throw err;
-      await sleep(2000 * attempt);
+      await sleep(2000 * attempt, signal);
     }
   }
 }

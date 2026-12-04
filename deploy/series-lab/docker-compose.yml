@@ -14,7 +14,7 @@ x-logging: &default-logging
 services:
   serieslab:
     image: ${SERIES_LAB_IMAGE:-series-lab:local}
-    container_name: series-lab
+    container_name: serieslab
     env_file: .env.series-lab
     # Image runs as uid 1000 (node). The data dir on the host must be writable by 1000.
     user: "1000:1000"

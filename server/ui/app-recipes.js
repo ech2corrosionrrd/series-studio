@@ -333,7 +333,10 @@ export function setupRecipes() {
     try {
       const file = $("r-preset")?.value;
       const data = await api("/api/diff-seed", { method: "POST", body: JSON.stringify({ file }) });
-      alert(JSON.stringify(data, null, 2));
+      const summary = data && typeof data === "object"
+        ? Object.entries(data).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")
+        : String(data);
+      showToast(summary.slice(0, 240));
     } catch (e) {
       showToast(e.message);
     }

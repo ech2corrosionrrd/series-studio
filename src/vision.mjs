@@ -196,6 +196,7 @@ async function callOpenAiVision(b64Image, mime, apiKey, fetchFn) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(Number(process.env.VISION_TIMEOUT_MS || 45_000)),
   });
 
   if (!res.ok) {
@@ -248,6 +249,7 @@ async function callAnthropicVision(b64Image, mime, apiKey, fetchFn, model) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(Number(process.env.VISION_TIMEOUT_MS || 45_000)),
   });
 
   if (!res.ok) {

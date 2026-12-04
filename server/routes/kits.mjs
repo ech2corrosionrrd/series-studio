@@ -13,7 +13,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export async function handleKitRoutes(ctx) {
-  const { req, res, url, pathname, P, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadSeriesContext, readMarks, refundStage, rejectSecrets, releaseArchive, resolveLocale, safeSetName } = ctx;
+  const { req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadSeriesContext, noteDiskWrite, readMarks, refundStage, rejectSecrets, releaseArchive, resolveLocale, safeSetName } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -162,6 +162,10 @@ export async function handleKitRoutes(ctx) {
     };
     const stamp = Date.now().toString(36);
     const file = `${kind === "deploy_kit" ? "deploy" : "market"}-${String(loaded.archive.presetId || "series").replace(/[^a-zA-Z0-9_-]/g, "")}-${stamp}.zip`;
+    const estBytes = kind === "deploy_kit"
+      ? loadedItems.items.reduce((s, it) => s + (it.buffer?.length || 0), 0) + 65_536
+      : (loadedItems.items[0]?.buffer?.length || 0) * 3 + 65_536;
+    assertWalletDisk(estBytes);
     let paid;
     try {
       paid = chargeStage(kind);
@@ -184,7 +188,9 @@ export async function handleKitRoutes(ctx) {
           preset: loaded.preset,
           archive: relArchive,
         });
-      await writeFilesZip(built.files, join(bundlesDir(), file));
+      const outZip = join(bundlesDir(), file);
+      await writeFilesZip(built.files, outZip);
+      try { noteDiskWrite(statSync(outZip).size); } catch { /* best-effort */ }
       return send(res, 200, {
         ok: true,
         file,

@@ -10,7 +10,9 @@ import { isAdmin } from "../../src/platform/ops.mjs";
 import { openDb } from "../../src/platform/db.mjs";
 import { isInsideDir } from "../../src/fs-safe.mjs";
 import { projectQuota, projectsConfig } from "../../src/projects.mjs";
-import { publishCollection } from "../../src/platform/site.mjs";
+import { deleteWalletCollections, publishCollection } from "../../src/platform/site.mjs";
+import { clearSessionCookie } from "../../src/platform/session.mjs";
+import { secureCookies } from "../platform.mjs";
 import { quoteStage } from "../../src/platform/stage-pricing.mjs";
 import { readFileSync, rmSync } from "node:fs";
 import { solPayInfo } from "../../src/platform/solpay.mjs";
@@ -18,7 +20,7 @@ import { testEngineConnection } from "../../src/connectors.mjs";
 import { readBody, send as sendResponse } from "../http.mjs";
 
 export async function handlePlatformRoutes(ctx) {
-  const { req, res, url, pathname, DATA_DIR, KEYS_PATH, LOCAL_ONLY_ENGINES, P, PORT, PUBLIC_MODE, baseStatus, currentWallet, listSetImages, localGpuPolicy, readMarks, renderLog, safeSetName, storageInfo, trackFunnel, userPaths, walletProjects } = ctx;
+  const { req, res, url, pathname, DATA_DIR, KEYS_PATH, LOCAL_ONLY_ENGINES, P, PORT, PUBLIC_MODE, baseStatus, clearWalletCaches, currentWallet, listSetImages, localGpuPolicy, readMarks, renderLog, safeSetName, storageInfo, trackFunnel, userPaths, walletProjects } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -39,10 +41,18 @@ export async function handlePlatformRoutes(ctx) {
       rmSync(walletRoot, { recursive: true, force: true });
       filesRemoved = true;
     }
+    const publishedRemoved = deleteWalletCollections(wallet);
+    if (typeof clearWalletCaches === "function") clearWalletCaches(wallet, walletRoot);
     const rows = eraseWalletRecords(wallet);
     const logLines = anonymizeRenderLog(renderLog(), wallet);
-    console.warn(`[erase] data erased for ${String(wallet).slice(0, 6)}… (files ${filesRemoved ? "yes" : "no"}, rows ${Object.values(rows).reduce((a, b) => a + b, 0)}, log ${logLines})`);
-    return send(res, 200, { ok: true, filesRemoved, rows, logLines });
+    console.warn(`[erase] data erased for ${String(wallet).slice(0, 6)}… (files ${filesRemoved ? "yes" : "no"}, published ${publishedRemoved}, rows ${Object.values(rows).reduce((a, b) => a + b, 0)}, log ${logLines})`);
+    return send(
+      res,
+      200,
+      { ok: true, filesRemoved, publishedRemoved, rows, logLines },
+      "application/json; charset=utf-8",
+      { "Set-Cookie": clearSessionCookie(secureCookies()) },
+    );
   }
 
   if (pathname === "/api/me" && req.method === "GET") {
@@ -80,6 +90,7 @@ export async function handlePlatformRoutes(ctx) {
       })(),
       packages: Object.entries(PACKAGES).map(([id, p]) => ({ id, ...p })),
       solPay: solPayInfo(process.env, { admin: isAdmin(wallet) }),
+      irysReady: Boolean(process.env.IRYS_PRIVATE_KEY && String(process.env.IRYS_PRIVATE_KEY).trim()),
       referral: code ? { code, link: `${process.env.AUTH_URI || "https://lab.w3ir.io"}/login?ref=${code}` } : null,
       localGpu: gpu,
       creditCosts: Object.fromEntries(

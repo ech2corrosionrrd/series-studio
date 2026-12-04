@@ -125,7 +125,7 @@ export function renderTemplates() {
     card.innerHTML = `<b>${escapeHtml(title)}</b>
       <span class="tpl-blurb">${escapeHtml(blurb)}</span>
       <span class="muted small">${escapeHtml(tpl.id)} · ${escapeHtml(t("base.tpl.size", { n: fmtNum(tpl.size) }))}</span>
-      <button type="button" class="btn small" data-id="${escapeHtml(tpl.id)}"${tipAttr("base.use")}>${t("base.use")}</button>`;
+      <button type="button" class="btn small" data-id="${escapeHtml(tpl.id)}"${tipAttr("base.use")}>${escapeHtml(t("base.use"))}</button>`;
     card.querySelector("button").addEventListener("click", () => useTemplate(tpl.id));
     grid.appendChild(card);
   }

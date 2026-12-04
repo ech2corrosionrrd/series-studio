@@ -36,30 +36,36 @@ export function attachStopOnDisconnect(res, stop) {
   }
 }
 
-export function readBody(req) {
+export function readBody(req, maxBytes = 25 * 1024 * 1024) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
     let size = 0;
-    const MAX = 25 * 1024 * 1024;
+    const MAX = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 25 * 1024 * 1024;
+    let rejected = false;
     req.on("data", (c) => {
+      if (rejected) return;
       size += c.length;
       if (size > MAX) {
-        reject(new Error("body too large"));
-        req.destroy();
+        rejected = true;
+        reject(httpError(413, "body too large"));
+        req.pause();
         return;
       }
       chunks.push(c);
     });
     req.on("end", () => {
+      if (rejected) return;
       const raw = Buffer.concat(chunks).toString("utf8");
       if (!raw) return resolveBody({});
       try {
         resolveBody(JSON.parse(raw));
       } catch (e) {
-        reject(e);
+        reject(httpError(400, `invalid JSON: ${e.message}`));
       }
     });
-    req.on("error", reject);
+    req.on("error", (e) => {
+      if (!rejected) reject(e);
+    });
   });
 }
 

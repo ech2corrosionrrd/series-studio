@@ -1464,10 +1464,10 @@ async function runPrimaryGenerate({ wish, engine, strength, useRef = false, make
 async function handleApi(req, res, url) {
   const { pathname } = url;
 
-  // Operator-only views in public mode: server keys, server-wide spend, economy, Telegram test.
+  // Operator-only views in public mode: server keys, server-wide spend, economy, diagnostics, Telegram test.
   if (
     PUBLIC_MODE &&
-    ["/api/spend", "/api/resources", "/api/engines/status", "/api/admin/economy", "/api/admin/resources/plan", "/api/admin/resources/balance", "/api/admin/resources/alert", "/api/admin/resources/note", "/api/notifications/test"].includes(pathname) &&
+    ["/api/spend", "/api/resources", "/api/engines/status", "/api/engines/test", "/api/doctor", "/api/storage/status", "/api/admin/economy", "/api/admin/resources/plan", "/api/admin/resources/balance", "/api/admin/resources/alert", "/api/admin/resources/note", "/api/notifications/test"].includes(pathname) &&
     !isAdmin(currentWallet())
   ) {
     return send(res, 403, { error: "admin only" });
@@ -1477,7 +1477,7 @@ async function handleApi(req, res, url) {
   // platform routes live in server/routes/platform.mjs.
   if (
     await handlePlatformRoutes({
-      req, res, url, pathname, DATA_DIR, KEYS_PATH, LOCAL_ONLY_ENGINES, P, PORT, PUBLIC_MODE, baseStatus, currentWallet, listSetImages, localGpuPolicy, readMarks, renderLog, safeSetName, storageInfo, trackFunnel, userPaths, walletProjects,
+      req, res, url, pathname, DATA_DIR, KEYS_PATH, LOCAL_ONLY_ENGINES, P, PORT, PUBLIC_MODE, baseStatus, clearWalletCaches, currentWallet, listSetImages, localGpuPolicy, readMarks, renderLog, safeSetName, storageInfo, trackFunnel, userPaths, walletProjects,
     })
   ) return;
 
@@ -1528,7 +1528,7 @@ async function handleApi(req, res, url) {
   // base routes live in server/routes/base.mjs.
   if (
     await handleBaseRoutes({
-      req, res, url, pathname, P, assertWalletDisk, baseStatus, blockedPrompts, chargeCredits, inferRole, listBases, mimeOf, noteDiskWrite, nowIsoKyiv, readWish, refundCharge, runPrimaryGenerate, toTrash, visionCreditCost,
+      req, res, url, pathname, P, assertSpend, assertWalletDisk, baseStatus, blockedPrompts, chargeCredits, inferRole, listBases, mimeOf, noteDiskWrite, nowIsoKyiv, readWish, refundCharge, runPrimaryGenerate, toTrash, visionCreditCost,
     })
   ) return;
 
@@ -1549,28 +1549,28 @@ async function handleApi(req, res, url) {
   // review routes live in server/routes/review.mjs.
   if (
     await handleReviewRoutes({
-      req, res, url, pathname, P, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks,
+      req, res, url, pathname, P, assertSpend, assertWalletDisk, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, noteDiskWrite, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks,
     })
   ) return;
 
   // storage routes live in server/routes/storage.mjs.
   if (
     await handleStorageRoutes({
-      req, res, url, pathname, P, chargeStage, refundStage, safeSetName,
+      req, res, url, pathname, P, PUBLIC_MODE, chargeStage, currentWallet, refundStage, safeSetName,
     })
   ) return;
 
   // Release kits: launchpad profiles, portals and config, launch advisor, deploy kit and marketplace kit.
   if (
     await handleKitRoutes({
-      req, res, url, pathname, P, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadSeriesContext, readMarks, refundStage, rejectSecrets, releaseArchive, resolveLocale, safeSetName,
+      req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadSeriesContext, noteDiskWrite, readMarks, refundStage, rejectSecrets, releaseArchive, resolveLocale, safeSetName,
     })
   ) return;
 
   // export routes live in server/routes/export.mjs.
   if (
     await handleExportRoutes({
-      req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel,
+      req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, noteDiskWrite, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel,
     })
   ) return;
 
@@ -1584,7 +1584,7 @@ async function handleApi(req, res, url) {
   // tools routes live in server/routes/tools.mjs.
   if (
     await handleToolRoutes({
-      req, res, url, pathname, P, PUBLIC_MODE, ROOT, baseStatus, currentWallet, listArchives, listSetImages, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, readMarks, readWorkspace, safeSetName, writeWorkspace,
+      req, res, url, pathname, P, PUBLIC_MODE, ROOT, assertWalletDisk, baseStatus, currentWallet, listArchives, listSetImages, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, noteDiskWrite, readMarks, readWorkspace, safeSetName, writeWorkspace,
     })
   ) return;
 
@@ -1621,6 +1621,11 @@ function userPaths(wallet) {
  * assets the wallet already had move into it once (see adoptLegacyAssets).
  */
 const migratedWallets = new Set(); // wallet folders whose one-time asset migrations are done (each leaves a marker file)
+function clearWalletCaches(_wallet, walletRoot) {
+  if (!walletRoot) return;
+  migratedWallets.delete(walletRoot);
+  forgetUsage(walletRoot);
+}
 function scopedPaths(wallet) {
   const user = userPaths(wallet);
   const list = loadProjects(user, templatePresetFiles());
@@ -1746,6 +1751,10 @@ const server = createServer(async (req, res) => {
   if (req.method === "POST" && String(req.url || "").split("?")[0] === CSP_REPORT_PATH) return handleCspReport(req, res);
   try {
     const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    if (PLATFORM_ON && (url.pathname === "/auth/nonce" || url.pathname === "/auth/verify" || url.pathname === "/auth/logout")) {
+      const blocked = checkApiRequest({ method: req.method, headers: req.headers, path: url.pathname }, { allowedHosts: ALLOWED_HOSTS, port: PORT });
+      if (blocked) return send(res, 403, { error: blocked, detail: blocked });
+    }
     if (PLATFORM_ON && (await handlePlatform(req, res, url))) return;
     if (!PUBLIC_MODE) return await handleRequest(req, res, url);
     const wallet = sessionWallet(req);

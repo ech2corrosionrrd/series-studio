@@ -33,7 +33,7 @@
 | [STUDIO-UI.md](./STUDIO-UI.md) | Інтерфейс, підказки, довідка, локалізація, безпека |
 | [API.md](./API.md) | HTTP-маршрути `/api/*` |
 | [EXPORT.md](./EXPORT.md) | ZIP, маніфест, Arweave, Showcase, конфіги; поля Експорту залежать від профілю |
-| [RELEASE.md](./RELEASE.md) | Шлях випуску: `release.json` → `series upload` → `series hidden` → deploy → `series guards` → `series verify` → `series mint` → `series reveal --keypair`; шари — `series compose` |
+| [RELEASE.md](./RELEASE.md) | Шлях випуску: `release.json` → `series upload` → `series hidden` → `series guards` → deploy (`mplx cm create`) → `series verify` → `series mint` → `series reveal --keypair`; шари — `series compose` |
 | [BASE.md](./BASE.md) | Базові картинки, Vision Assist |
 | [C2PA.md](./C2PA.md) | Маркування ШІ (C2PA, ст. 50 AI Act): варіанти, план, рішення власника |
 | [ENGINES.md](./ENGINES.md) | Вибір рушія, сили референсу й бази: що показали живі тести |

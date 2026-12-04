@@ -64,3 +64,9 @@ for (const file of ["uk.js", "en.js", "tips.mjs"]) {
 const bundleSnip = around.filter((x) => x.l.includes("export/bundle") || x.l.includes("export/dataset") || x.l.includes("onlyKeep"));
 console.log("\n=== export related UI lines ===");
 bundleSnip.slice(0, 40).forEach((x) => console.log(x.i + ":" + x.l.trim()));
+
+const faqSorted = faqQs.join(",") === [...faqQs].sort((a, b) => a - b).join(",");
+if (missingInHtml.length > 0 || !faqSorted) {
+  console.error(`\naudit:ui FAILED (missing IDs: ${missingInHtml.length}, faqSorted: ${faqSorted})`);
+  process.exit(1);
+}

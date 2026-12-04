@@ -2,6 +2,7 @@
 // `handleBaseRoutes` answers true when it handled the request, otherwise the caller carries on with its own routes.
 // What lives inside the studio process (the current project's folders, the wallet, the stage charges) arrives in `ctx`.
 import { analyzeBaseImage } from "../../src/index.mjs";
+import { imageFormat } from "../../src/png-normalize.mjs";
 import { basename, extname, join } from "node:path";
 import { buildWishPrompt, engineCtx } from "../../src/engines.mjs";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { writeJsonAtomic } from "../../src/fs-safe.mjs";
 import { send as sendResponse } from "../http.mjs";
 
 export async function handleBaseRoutes(ctx) {
-  const { req, res, url, pathname, P, assertWalletDisk, baseStatus, blockedPrompts, chargeCredits, inferRole, listBases, mimeOf, noteDiskWrite, nowIsoKyiv, readWish, refundCharge, runPrimaryGenerate, toTrash, visionCreditCost } = ctx;
+  const { req, res, url, pathname, P, assertSpend, assertWalletDisk, baseStatus, blockedPrompts, chargeCredits, inferRole, listBases, mimeOf, noteDiskWrite, nowIsoKyiv, readWish, refundCharge, runPrimaryGenerate, toTrash, visionCreditCost } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -59,7 +60,11 @@ export async function handleBaseRoutes(ctx) {
       if (!name.endsWith(ext)) name += ext;
     }
     const buf = Buffer.from(body.data, "base64");
-    if (buf.length < 32) throw new Error("empty image");
+    if (buf.length < 32) throw httpError(400, "empty image");
+    const detectedFmt = imageFormat(buf);
+    if (detectedFmt !== "png" && detectedFmt !== "jpeg" && detectedFmt !== "webp") {
+      throw httpError(400, "image must be png/jpg/webp");
+    }
     assertWalletDisk(buf.length * (body.makePrimary ? 2 : 1));
     const outPath = join(P().input, name);
     if (existsSync(outPath)) toTrash([outPath], `overwritten by upload (${name})`);
@@ -167,6 +172,7 @@ export async function handleBaseRoutes(ctx) {
     const imgBuf = readFileSync(join(P().input, target.file));
     const mime = mimeOf(target.file);
     const paidVision = Boolean(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
+    if (paidVision) assertSpend(0.02);
     const charge = paidVision ? chargeCredits({ engine: "vision", credits: visionCreditCost(), note: "vision assist", rateLimited: false }) : null;
     let result;
     try {
@@ -175,7 +181,7 @@ export async function handleBaseRoutes(ctx) {
       refundCharge(charge);
       throw e;
     }
-    if (charge && String(result?.provider || "").toLowerCase() === "heuristic") refundCharge(charge);
+    if (charge && String(result?.provider || "").toLowerCase().startsWith("heuristic")) refundCharge(charge);
     return send(res, 200, { ...result, file: target.file });
   }
 

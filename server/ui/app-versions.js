@@ -573,19 +573,26 @@ export function setupGallery() {
       ...(targetDir ? { setDir: targetDir } : {}),
       ...(ackLicense ? { ackLicense: true } : {}),
     });
+    const preArmed = btn?.dataset?.licenseArmed === "1";
+    if (btn && preArmed) delete btn.dataset.licenseArmed;
     try {
       if (btn) btn.disabled = true;
       if (status) status.textContent = t("gallery.redo.running");
       let data;
       try {
-        data = await api("/api/generate", { method: "POST", body: JSON.stringify(buildPayload(Boolean(state.licenseAck))) });
+        data = await api("/api/generate", { method: "POST", body: JSON.stringify(buildPayload(Boolean(state.licenseAck || preArmed))) });
+        if (preArmed) state.licenseAck = true;
       } catch (e) {
-        if (e.payload?.code === "license_ack_required" && confirm(e.message)) {
-          state.licenseAck = true;
-          data = await api("/api/generate", { method: "POST", body: JSON.stringify(buildPayload(true)) });
-        } else {
-          throw e;
+        if (e.payload?.code === "license_ack_required") {
+          if (btn) {
+            btn.dataset.licenseArmed = "1";
+            setTimeout(() => { delete btn.dataset.licenseArmed; }, 15_000);
+          }
+          if (status) status.textContent = e.message;
+          showToast(e.message);
+          return;
         }
+        throw e;
       }
       // Clear "redo" marks on successfully regenerated editions so they return to unmarked for fresh review
       if (targetDir && Number(data.count || 0) > 0) {

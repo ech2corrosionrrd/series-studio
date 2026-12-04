@@ -2,13 +2,13 @@
 
 > **English Overview (for Solana reviewers & international developers):**
 > **Series Lab** (`series-lab`, v1.26.0, MIT) is a non-custodial local studio and CLI for creating, quality-checking, and launching generative NFT collections (**Lab → Studio → Release**). Live web app: [lab.w3ir.io](https://lab.w3ir.io) · Documentation site (EN/UA): [studio.w3ir.io](https://studio.w3ir.io).
-> - **Verify tests locally:** `npm install && npm test` (**935 automated tests** in 141 test files, including browser end-to-end runs in real Chrome) · `npm run docs:check`.
+> - **Verify tests locally:** `npm install && npm test` (**1040+ automated tests** in 160+ test files, including browser end-to-end runs in real Chrome) · `npm run ci`.
 > - **Solana & Metaplex Core modules** (foundation for the standalone `solana-launch-kit` package): [`src/core-flow.mjs`](src/core-flow.mjs) (Metaplex Core Candy Machine pipeline: `release-init`, `upload`, `guards`, `mint`, `reveal`, `verify`), [`src/arweave-upload.mjs`](src/arweave-upload.mjs) (permanent Arweave storage via Irys), [`src/deploy-kit.mjs`](src/deploy-kit.mjs) & [`src/release-config.mjs`](src/release-config.mjs) (`cm-config.json` generation, devnet-first defaults, royalty configuration), [`src/candy-verify.mjs`](src/candy-verify.mjs) (read-only on-chain check of a deployed Candy Machine v3 / Core Candy Machine and its Candy Guard), [`src/allowlist.mjs`](src/allowlist.mjs) (Merkle allowlist for the Core Candy Guard `allowList` guard), [`src/marketplace-kit.mjs`](src/marketplace-kit.mjs) (Tensor / Magic Eden / OpenSea listing checklists, copy and banner/avatar sizes), [`src/compress.mjs`](src/compress.mjs) (optional, shrinks frames to Metaplex's recommended ≤ 1 MB), and [`src/imageqa.mjs`](src/imageqa.mjs) / [`src/checklist.mjs`](src/checklist.mjs) (automated collection QC).
 > - **Non-custodial by design:** Private keys and seed phrases are never requested or stored by the server; all on-chain actions use local CLI keypairs or client-side Wallet Standard signing.
 
 **Series Lab** від [W3IR](https://w3ir.io) — майстерня для генеративних NFT-серій і LoRA-датасетів: **Lab → Studio → Release**.
 
-- **Версія**: `1.25.1` — з 1.20.0: правдива Довідка з розділом «Підтримка», `/terms/` і `/privacy/` на хості Lab, ID латиницею з транслітерацією, видалення риси й поле «хто» в Конструкторі, тираж N + 1 і префікс імені з назви серії в Експорті, живий баланс у шапці, відсутній архів це 404, а не 500, ціль 44 px на сенсорних екранах і класи замість інлайн-стилів, гібрид як явний сценарій і `series doctor --release`, підгонка шару PNG під обличчя на кадрі моделі (`layerAlign`), зсув шару на кадр, походження набору з шарами у Відборі, перевірка «архів збігається з пресетом» перед платною генерацією, чекліст «риси видно на кадрах» із підтвердженням автора, довідка по одному розділу, розбиття `server/index.mjs` (14 модулів маршрутів) і `server/ui/app.js` на модулі; з 1.12.0: проєкти (власні активи, кошик, перенесення наборів), позначка «створено ШІ» й підпис C2PA, CSP і власні бібліотеки замість CDN, гібридні шари «ШІ + ручні», вкладки `8 · Деплой` і `9 · Маркет`, Arweave (Irys) і шлях випуску `upload → guards → verify`, публічний хост lab.w3ir.io (вхід гаманцем, оплата USDC, бекапи) ([CHANGELOG](CHANGELOG.md) · [бачення](docs/PRODUCT.md))
+- **Версія**: `1.26.0` — з 1.20.0: правдива Довідка з розділом «Підтримка», `/terms/` і `/privacy/` на хості Lab, ID латиницею з транслітерацією, видалення риси й поле «хто» в Конструкторі, тираж N + 1 і префікс імені з назви серії в Експорті, живий баланс у шапці, відсутній архів це 404, а не 500, ціль 44 px на сенсорних екранах і класи замість інлайн-стилів, гібрид як явний сценарій і `series doctor --release`, підгонка шару PNG під обличчя на кадрі моделі (`layerAlign`), зсув шару на кадр, походження набору з шарами у Відборі, перевірка «архів збігається з пресетом» перед платною генерацією, чекліст «риси видно на кадрах» із підтвердженням автора, довідка по одному розділу, розбиття `server/index.mjs` (16 модулів маршрутів) і `server/ui/app.js` на модулі; з 1.12.0: проєкти (власні активи, кошик, перенесення наборів), позначка «створено ШІ» й підпис C2PA, CSP і власні бібліотеки замість CDN, гібридні шари «ШІ + ручні», вкладки `8 · Деплой` і `9 · Маркет`, Arweave (Irys) і шлях випуску `upload → guards → verify`, публічний хост lab.w3ir.io (вхід гаманцем, оплата USDC, бекапи) ([CHANGELOG](CHANGELOG.md) · [бачення](docs/PRODUCT.md))
 - **Папка на диску**: `series-studio` · npm-пакет `series-lab` · ліцензія MIT
 - **Розміщення розробки**: `127.0.0.1`. Ключі API не потрапляють у браузер; приватні ключі гаманців і сид-фрази майстерня не запитує й не зберігає.
 
@@ -151,7 +151,7 @@ node bin/series.mjs notify "Готово"
 node bin/series.mjs manifest out/demo-archive.json --profile opensea
 node bin/series.mjs showcase out/demo-archive.json -o out/showcase.html
 node bin/series.mjs release-config out/demo-archive.json --profile magiceden -o out/cm-config.json
-# --legacy пише застарілий Sugar у sugar/; без прапорця — Core Candy Machine
+# --legacy пише застарілий Sugar у файл з -o (типово sugar.json); без прапорця — Core Candy Machine
 ```
 
 ---
@@ -170,7 +170,7 @@ node bin/series.mjs release-config out/demo-archive.json --profile magiceden -o 
 | `src/` | Ядро + `platform/` (вхід, кредити) |
 | `server/` | HTTP, `/login`, guard; `routes/` (`admin`, `kits`, `review`, `export`, `generate`, `base`, `projects`, `presets`, `recipes`, `layers`, `versions-trash`, `credits`, `platform`, `storage`, `archives`, `tools`); Studio UI: `ui/app.js` (стан, `boot()`) і модулі вкладок `ui/app-*.js` |
 | `deploy/series-lab/` | Staging / бекап (за командою хостингу) |
-| `.github/workflows/` | `health.yml`, `deploy-site.yml` (тестів у GitHub немає: `npm run ci`) |
+| `.github/workflows/` | `ci.yml` (`npm run ci` на PR/push), `health.yml`, `deploy-site.yml` |
 | `bin/series.mjs` | CLI |
 | `scripts/` | Перевірки документів, збір сайту, `build-vendor.mjs` (бібліотеки для браузера) |
 | `server/ui/vendor/` | Зібрані з наших залежностей `solana-tx.js` і `evm-address.js` (`npm run vendor`) |
