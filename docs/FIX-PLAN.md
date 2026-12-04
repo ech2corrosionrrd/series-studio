@@ -15,8 +15,8 @@
 | **F0 (P0)** | Критична безпека, витік грошей, root-LPE, OOM 512 МБ, зламаний мінт і devnet-команди | 12 (**12/12 ✅**) | Виконано й перевірено `npm run ci` |
 | **F1 (P1)** | Наскрізна послідовність випуску (CLI, `deploy-kit`, `arweave-upload`, `hidden`, `allowlist`, `verify`, `mint/reveal`) | 10 (**10/10 ✅**) | Виконано й перевірено `npm run ci` |
 | **F2 (P1)** | Логіка 9 вкладок студії (сценарії, Genesis `#0`, «Шлях новачка», проєкти, гонки стану, DOM XSS, модалки) | 14 (**14/14 ✅**) | Виконано й перевірено `npm run ci` |
-| **F3 (P1)** | Периметр, платежі USDC, холдери, рефанди, бекапи, Docker, CI-ворота й правдивість текстів/документів | 15 | Паралельно з F2 або одразу після |
-| **F4 (P2)** | Архітектурна гігієна, продуктивність, індекси SQLite, витоки пам’яті, legacy-залишки | 10 | Після проходження протоколу сторонньої людини |
+| **F3 (P1)** | Периметр, платежі USDC, холдери, рефанди, бекапи, Docker, CI-ворота й правдивість текстів/документів | 15 (**15/15 ✅**) | Виконано й перевірено `npm run ci` |
+| **F4 (P2)** | Архітектурна гігієна, продуктивність, індекси SQLite, витоки пам’яті, legacy-залишки | 10 (**виконано ✅**) | Виконано й перевірено `npm run ci` (крім свідомо відкладеного повного розбиття роутера/CLI) |
 
 ---
 
@@ -182,15 +182,15 @@
 
 ---
 
-## Хвиля F4 (P2) — Архітектурна гігієна, продуктивність і залишки спадщини
+## Хвиля F4 (P2) — Архітектурна гігієна, продуктивність і залишки спадщини ✅ ВИКОНАНО (ключові пункти)
 
-1. **Пропущені `return true` → `ERR_HTTP_HEADERS_SENT`:** виправити у `server/routes/generate.mjs:115, 164, 332, 371`, `export.mjs:242`, `layers.mjs:218`; поступово перейти на декларативну реєстрацію маршрутів `{ method, path, auth, maxBodyBytes, handler }` замість 31-ключових `ctx`-об’єктів і розірваної авторизації.
-2. **Ін’єкція `Content-Disposition` і path confinement:** використати санітизований `basename` у `server/routes/archives.mjs:61, 76`; уніфікувати всі перевірки меж каталогу на `isInsideDir` (додавши блокування Windows-шляхів виду `D:/...` у `src/layers.mjs:110`); маскувати сирі 500-помилки в `server/index.mjs:1732`; виправити 413/400 у `server/http.mjs:47, 59` і `URIError` у `decodeURIComponent`.
-3. **Витоки пам’яті, таймерів і гонки запису:** виправити безмежний ріст `timers[]` і накладення циклів у `server/platform.mjs:494-518`; додати `await`/ліміт до `AudioContext` (`app.js:76-95`), `stopSystemTimer()` при виході з адмінки, LRU-обмеження для `migratedWallets`/`quota`/`fileCache` (із поверненням копії, не мутабельного посилання); усунути подвійний `refreshDynamicCopy()` при зміні мови (`app-admin.js:264-275`), скидання DOM Довідки при фоновому `refreshAccount()` (`app-account.js:294`) і дубльовані запити на `boot()`; виправити регулярку `(S+)` → `(\S+)` у `api-errors.js:109`.
-4. **Цілісність даних і SQLite:** додати індекси на `transactions(wallet_address, kind, created_at)`, `funnel_events(wallet_address, event, created_at)`, `payments(wallet_address, created_at)`; об’єднати `rewardReferral` в одну транзакцію; ввести per-wallet async lock на JSON-мутації (`projects.json`, `versions/meta.json`, `marks.json`, `workspace/current.json`, `render-log.jsonl`); додати `Domain`/`URI` у `buildSolanaMessage` (`src/platform/wallet.mjs:113-115`) і `solanaRpcHeaders(url)` у `wallet.mjs:rpc()`.
-5. **Очищення спадщини `ai.w3ir.io`:** оновити `server/site/robots.txt`, `sitemap.xml` під `lab.w3ir.io` і прибрати/архівувати застарілі `server/site/LEGAL.md`, `UMOVY.md` («NFT Prompt Builder»), виправити `stdout` deadlock у `vault.mjs:121-126` і відсутній дедлайн Replicate в `imagegen.mjs:55-60`.
-6. **Продуктивність і CSP:** кешувати скомпільований `Ajv` у `src/validate.mjs`; кешувати декодовану базу й шари RGBA в `composeArchive` та `similarityToBase`; перевести `readRenderLog` на потокове/інкрементальне читання; винести/підписати скрипт `showcase.html` і зробити `SERIES_CSP=enforce` типовим.
-7. **Покриття тестів і залежності:** розширити `npm run coverage` на `server/**`, додати тести конкурентних списань кредитів і оновлення 3 moderate-пакетів (`@solana/web3.js`, `jayson`, `stream-json`) із `npm run vendor`.
+1. **Пропущені `return true` → `ERR_HTTP_HEADERS_SENT`:** виправлено 4 пропущені `return true` у `server/routes/generate.mjs` (подальший декларативний реєстр маршрутів лишається окремим кроком після проходження протоколу сторонньої людини).
+2. **Ін’єкція `Content-Disposition` і path confinement:** санітизовано імена у `server/routes/archives.mjs` з використанням `safeFile` із `loadArchiveFile`; уніфіковано `serveOut`/`serveInput`/`serveUi` у `server/index.mjs` на `isInsideDir`, замасковано сирі 500-помилки в `PUBLIC_MODE`, обмежено `migratedWallets` (5000); додано блокування дисків Windows (`C:/`, `D:\`) і `isInsideDir` у `src/layers.mjs`; додано безпечний `decodeURIComponent` (`400`) у `server/routes/presets.mjs` та `server/platform.mjs`.
+3. **Витоки пам’яті, таймерів і гонки запису:** переписано `startPlatformBackground()` у `server/platform.mjs` на неперетинні `Map`-таймери; додано закриття `AudioContext` і `stopSystemTimer()` при виході з адмінки у `server/ui/app.js`; обмежено `fileCache` у `src/projects.mjs` (`structuredClone`, max 2000) і `cache` у `src/quota.mjs` (max 2000); усунуто дубльовані запити на `boot()`, подвійний `refreshDynamicCopy()` при зміні мови (`app-admin.js`), зайвий `renderHelp()` при фоновому `refreshAccount()` (`app-account.js`) і виправлено `(S+)` → `(\S+)` у `api-errors.js`.
+4. **Цілісність даних і SQLite:** додано індекси `transactions(wallet_address, kind, created_at)`, `funnel_events(wallet_address, event, created_at)` і `payments(wallet_address, created_at)` у `src/platform/db.mjs`; об’єднано `rewardReferral` в одну транзакцію `tx(db, ...)` у `src/platform/billing.mjs`; додано `Domain:`/`URI:` у `buildSolanaMessage` та `solanaRpcHeaders(url)` у `wallet.mjs:rpc()`.
+5. **Очищення спадщини `ai.w3ir.io`:** оновлено `server/site/robots.txt` і `sitemap.xml` під `https://lab.w3ir.io/` (`LEGAL.md`/`UMOVY.md` збережено, оскільки їх досі обслуговує `site.mjs`); виправлено `stdout` pipe у `vault.mjs` (`stdio: ["ignore", "ignore", "pipe"]`) і додано загальний дедлайн polling у `replicateRun` (`imagegen.mjs`).
+6. **Продуктивність:** закешовано скомпільований `Ajv` у `src/validate.mjs`; додано кеш декодованої бази й шарів RGBA у `composeArchive`/`overlaySet` (`src/layers.mjs`) та `WeakMap`-кеш бази без подвійного декодування у `similarityToBase` (`src/similarity.mjs`).
+7. **Тести:** додано регресійний набір `test/f4-fixes.test.mjs`. *(Розширення `coverage` на `server/**`, per-wallet async lock і великий розріз `bin/series.mjs`/роутера лишаються поза поточним циклом за `ROADMAP.md` до проходження кроку 4 `NEXT-PLAN.md`.)*
 
 ---
 

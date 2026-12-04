@@ -1811,6 +1811,7 @@ export default {
   "api.walletRequired": "Потрібен гаманець.",
   "api.badWalletDate": "Некоректний гаманець або дата (очікується YYYY-MM-DD).",
   "api.generator": "Генератор недоступний.",
+  "api.badUrlEncoding": "Некоректне кодування URL.",
   "projects.moveLabel": "Перенести набір кадрів",
   "projects.moveTo": "у проєкт",
   "projects.move": "Перенести",

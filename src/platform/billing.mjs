@@ -350,12 +350,16 @@ export function rewardReferral(invitee, { db = openDb(), notify } = {}) {
   const bonus = referralBonusCredits();
   if (bonus <= 0) return false;
   try { invitee = normalizeWallet(invitee); } catch { return false; }
-  const row = db.prepare("SELECT referrer_address FROM referrals WHERE invitee_address = ? AND rewarded_at IS NULL").get(invitee);
-  if (!row) return false;
-  const claimed = db.prepare("UPDATE referrals SET rewarded_at = ?, reward_credits = ? WHERE invitee_address = ? AND rewarded_at IS NULL").run(nowIso(), bonus, invitee).changes === 1;
-  if (!claimed) return false;
-  grantCredits(row.referrer_address, bonus, { note: `Реферальний бонус за ${shortWallet(invitee)}`, db });
-  notify?.(`🎁 Series Lab · реферальний бонус\n+${bonus} кредитів рефереру ${shortWallet(row.referrer_address)}\nза першу оплату ${shortWallet(invitee)}`);
+  const referrer = tx(db, () => {
+    const row = db.prepare("SELECT referrer_address FROM referrals WHERE invitee_address = ? AND rewarded_at IS NULL").get(invitee);
+    if (!row) return "";
+    const claimed = db.prepare("UPDATE referrals SET rewarded_at = ?, reward_credits = ? WHERE invitee_address = ? AND rewarded_at IS NULL").run(nowIso(), bonus, invitee).changes === 1;
+    if (!claimed) return "";
+    grantCredits(row.referrer_address, bonus, { note: `Реферальний бонус за ${shortWallet(invitee)}`, db });
+    return row.referrer_address;
+  });
+  if (!referrer) return false;
+  notify?.(`🎁 Series Lab · реферальний бонус\n+${bonus} кредитів рефереру ${shortWallet(referrer)}\nза першу оплату ${shortWallet(invitee)}`);
   return true;
 }
 

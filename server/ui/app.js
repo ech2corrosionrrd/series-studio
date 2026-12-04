@@ -91,6 +91,7 @@ export function playCompletionChime() {
       osc.start(now + i * 0.12);
       osc.stop(now + i * 0.12 + 0.4);
     });
+    setTimeout(() => ctx.close().catch(() => {}), 600);
   } catch {}
 }
 
@@ -197,6 +198,7 @@ export function showTab(name) {
     refreshLayersStatus();
     fillComposeOver();
   }
+  if (name !== "admin") stopSystemTimer();
   if (name === "admin") {
     const current = document.querySelector(".admin-pane.on")?.id?.replace(/^admin-/, "");
     showAdminPane(adminPane || current || "sys");
@@ -452,14 +454,16 @@ async function renderMoveSet(projects, current) {
 }
 
 /** "My projects": every collection is a project you can reopen; beyond the free ones a new project costs credits once. */
-export async function renderProjects() {
+export async function renderProjects(prefetched = null) {
   const list = $("projects-list");
   if (!list) return;
-  let data;
-  try {
-    data = await api("/api/projects");
-  } catch {
-    return;
+  let data = prefetched;
+  if (!data) {
+    try {
+      data = await api("/api/projects");
+    } catch {
+      return;
+    }
   }
   state.assetsPerProject = Boolean(data.assetsPerProject);
   state.activeProject = data.active || null;
@@ -604,13 +608,13 @@ async function boot() {
   renderSteps();
   renderFacts();
   renderCtorSummary();
-  renderProjects();
+  renderProjects(pr);
   await loadGallerySets();
   if (state.galleryDir) await loadGalleryDir(state.galleryDir);
   else renderGallery();
   if (state.account?.admin) await renderResources();
   await fillExportSets();
-  await restoreWorkspace();
+  await restoreWorkspace(ws);
   applyI18n(document);
   relabelEngineSelects();
   showFlash();

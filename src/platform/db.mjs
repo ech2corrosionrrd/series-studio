@@ -104,6 +104,9 @@ const SCHEMA = [
      created_at TEXT NOT NULL,
      paid_at TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_sol_orders_open ON sol_orders (status, amount_micro)`,
+  `CREATE INDEX IF NOT EXISTS idx_transactions_wallet_kind_at ON transactions (wallet_address, kind, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_funnel_wallet_event_at ON funnel_events (wallet_address, event, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_payments_wallet_at ON payments (wallet_address, created_at)`,
   `CREATE TABLE IF NOT EXISTS b2b_keys (
      api_key TEXT PRIMARY KEY,
      client_name TEXT NOT NULL,

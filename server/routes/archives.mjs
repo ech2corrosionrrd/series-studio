@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { writeJsonAtomic } from "../../src/fs-safe.mjs";
 import { readBody, send as sendResponse } from "../http.mjs";
 
+const safeDispositionName = (s) => String(s || "archive").replace(/[\x00-\x1f\x22\\\x2f]/g, "_");
+
 export async function handleArchiveRoutes(ctx) {
   const { req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, presetRev } = ctx;
   const send = (...a) => {
@@ -47,7 +49,7 @@ export async function handleArchiveRoutes(ctx) {
   if (pathname === "/api/archive/file" && req.method === "GET") {
     const { path, file } = loadArchiveFile(url.searchParams.get("file"));
     return send(res, 200, readFileSync(path), "application/json; charset=utf-8", {
-      "Content-Disposition": `attachment; filename="${file}"`,
+      "Content-Disposition": `attachment; filename="${safeDispositionName(file)}"`,
     });
   }
 
@@ -58,9 +60,9 @@ export async function handleArchiveRoutes(ctx) {
       if (!list.length) return send(res, 404, { error: "no archives" });
       file = list[0].file;
     }
-    const { archive } = loadArchiveFile(file);
+    const { archive, file: safeFile } = loadArchiveFile(file);
     const csv = archiveToCsv(archive);
-    const outName = String(file).replace(/\.json$/i, "") + "-prompts.csv";
+    const outName = safeDispositionName(String(safeFile).replace(/\.json$/i, "") + "-prompts.csv");
     return send(res, 200, csv, "text/csv; charset=utf-8", {
       "Content-Disposition": `attachment; filename="${outName}"`,
     });
@@ -73,9 +75,9 @@ export async function handleArchiveRoutes(ctx) {
       if (!list.length) return send(res, 404, { error: "no archives" });
       file = list[0].file;
     }
-    const { archive } = loadArchiveFile(file);
+    const { archive, file: safeFile } = loadArchiveFile(file);
     const txt = archiveToTxt(archive);
-    const outName = String(file).replace(/\.json$/i, "") + "-prompts.txt";
+    const outName = safeDispositionName(String(safeFile).replace(/\.json$/i, "") + "-prompts.txt");
     return send(res, 200, txt, "text/plain; charset=utf-8", {
       "Content-Disposition": `attachment; filename="${outName}"`,
     });

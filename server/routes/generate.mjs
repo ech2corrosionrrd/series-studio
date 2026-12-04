@@ -112,7 +112,7 @@ export async function handleGenerateRoutes(ctx) {
       }
       const eng = getEngine(engineName);
       const licenseNotice = licenseForBody(engineName, body);
-      if (blockLicenseCharge(res, licenseNotice, body)) return;
+      if (blockLicenseCharge(res, licenseNotice, body)) return true;
       const image = readFileSync(join(P().input, primary.file));
       const mime = mimeOf(primary.file);
       const str = clampStrength(body.strength);
@@ -161,7 +161,7 @@ export async function handleGenerateRoutes(ctx) {
     const strength = clampStrength(body.strength);
     const engineWanted = body.engine || "kontext";
     const licenseNotice = licenseForBody(engineWanted, body);
-    if (blockLicenseCharge(res, licenseNotice, body)) return;
+    if (blockLicenseCharge(res, licenseNotice, body)) return true;
     const engineName = pickAvailableEngine(engineWanted, process.env, ENGINES, { exact: true });
     if (!engineName) {
       throw httpError(400, `Engine unavailable for edit: ${engineWanted}`, {
@@ -329,7 +329,7 @@ export async function handleGenerateRoutes(ctx) {
         if (!res.writableEnded) {
           try { res.end(); } catch { /* client already gone */ }
         }
-        return;
+        return true;
       }
       throw e;
     }
@@ -368,7 +368,7 @@ export async function handleGenerateRoutes(ctx) {
       if (!res.writableEnded) {
         try { res.end(); } catch { /* client already gone */ }
       }
-      return;
+      return true;
     }
 
     return send(res, 200, finalPayload);

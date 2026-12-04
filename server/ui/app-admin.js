@@ -263,8 +263,6 @@ export function setupLang() {
   document.querySelectorAll(".lang-btn").forEach((b) => {
     b.addEventListener("click", () => {
       setLocale(b.dataset.locale);
-      sync();
-      refreshDynamicCopy();
     });
   });
   sync();

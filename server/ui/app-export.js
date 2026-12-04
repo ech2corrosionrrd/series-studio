@@ -335,10 +335,10 @@ async function saveWorkspace(patch = {}, { keepalive = false } = {}) {
   await api("/api/workspace", { method: "POST", body: JSON.stringify(body), ...(keepalive ? { keepalive: true } : {}) });
 }
 
-export async function restoreWorkspace() {
+export async function restoreWorkspace(prefetched = null) {
   try {
-    const data = await api("/api/workspace");
-    if (!data.exists || !data.workspace) return;
+    const data = prefetched ?? await api("/api/workspace");
+    if (!data?.exists || !data.workspace) return;
     const w = data.workspace;
     const ov = w.overview || {};
     const curId = $("o-id")?.value?.trim() || state.draftFull?.id || "";

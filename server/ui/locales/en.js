@@ -1811,6 +1811,7 @@ export default {
   "api.walletRequired": "A wallet is required.",
   "api.badWalletDate": "Invalid wallet or date (expected YYYY-MM-DD).",
   "api.generator": "Generator unavailable.",
+  "api.badUrlEncoding": "Invalid URL encoding.",
   "projects.moveLabel": "Move a frame set",
   "projects.moveTo": "to project",
   "projects.move": "Move",

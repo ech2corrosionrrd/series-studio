@@ -282,6 +282,8 @@ function perCreditUsd(usd, credits) {
   return `≈ ${fmtUsdLocale(Number(usd) / c, 3)}/${t("acct.creditsShort")}`;
 }
 
+let lastHelpKey = null;
+
 export async function refreshAccount() {
   let me;
   try {
@@ -292,7 +294,11 @@ export async function refreshAccount() {
   state.account = me;
   syncStorageStatus();
   applyAdminNav();
-  renderHelp();
+  const helpKey = `${Boolean(me.admin)}:${me.mode || ""}`;
+  if (helpKey !== lastHelpKey) {
+    lastHelpKey = helpKey;
+    renderHelp();
+  }
   const box = $("acct");
   const isPublic = me.mode === "public";
   if (box) box.hidden = !isPublic;

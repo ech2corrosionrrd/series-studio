@@ -386,20 +386,16 @@ export async function fillComposeOver(prefer = "") {
     const data = await api("/api/sets");
     if (myReq !== composeOverReq) return;
     const userChanged = sel.value !== initialVal || (sel.dataset.picked || "") !== initialPicked;
-    const effectiveKeep = prefer || (userChanged ? sel.value : (isLayersOnly ? "" : sel.value));
+    const keep = prefer || (userChanged ? sel.value : (isLayersOnly ? "" : sel.value));
     const sets = (data.sets || []).filter((x) => !String(x.dir).endsWith("-layers") && x.dir !== "layers");
     sel.innerHTML = [`<option value="">${escapeHtml(t("render.layers.overBase"))}</option>`]
       .concat(sets.map((x) => `<option value="${escapeHtml(x.dir)}">${escapeHtml(t("render.layers.overSet", { dir: x.dir, count: x.count }))}</option>`))
       .join("");
     if (userChanged) {
-      sel.value = [...sel.options].some((o) => o.value === effectiveKeep) ? effectiveKeep : "";
-    } else if (isLayersOnly && !sel.dataset.picked) {
-      sel.value = "";
-    } else if (effectiveKeep && [...sel.options].some((o) => o.value === effectiveKeep)) {
-      sel.value = effectiveKeep;
-    } else if (!effectiveKeep && !sel.dataset.picked && state.hasLayers && sets.length) {
-      sel.value = sets[0].dir;
-    }
+      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+    } else if (isLayersOnly && !sel.dataset.picked) sel.value = "";
+    else if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+    else if (!keep && !sel.dataset.picked && state.hasLayers && sets.length) sel.value = sets[0].dir;
   } catch {
     if (myReq !== composeOverReq) return;
     sel.innerHTML = `<option value="">${escapeHtml(t("render.layers.overBase"))}</option>`;

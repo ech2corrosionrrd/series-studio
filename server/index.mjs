@@ -108,7 +108,7 @@ import { solPayInfo } from "../src/platform/solpay.mjs";
 import { isAdmin } from "../src/platform/ops.mjs";
 import { providersSnapshot, keyHealth, providerFloatStatus } from "../src/platform/providers.mjs";
 import { checkPromptSafetySync, safetyMessage } from "../src/platform/safety.mjs";
-import { writeJsonAtomic } from "../src/fs-safe.mjs";
+import { isInsideDir, writeJsonAtomic } from "../src/fs-safe.mjs";
 import { diskMessage, diskStatus, forgetUsage, noteWrite, presetLimitIssues, quotaConfig } from "../src/quota.mjs";
 import { adoptLegacyAssets, admitProject, convertLegacyProjectTrash, initialActiveProject, deletedProjectFile, ensureProjectDirs, isProject, loadProjects, pruneWalletTrash, trashRetentionDays, projectIdOf, projectPaths, projectQuota, projectsConfig, readActiveProject, registerProject, restoreDeletedProject, saveProjects, writeActiveProject } from "../src/projects.mjs";
 import { LayersZipError } from "../src/layers-zip.mjs";
@@ -1123,7 +1123,7 @@ function serveOut(res, urlPath, query) {
     return true;
   }
   const file = join(P().out, rel);
-  if (!file.startsWith(P().out)) {
+  if (!isInsideDir(P().out, file)) {
     send(res, 400, { error: "bad path" });
     return true;
   }
@@ -1301,16 +1301,7 @@ function serveUi(req, res, urlPath) {
   }
   const root = resolve(UI);
   const file = resolve(root, rel);
-  const ok =
-    process.platform === "win32"
-      ? file.toLowerCase().startsWith(root.toLowerCase() + "\\") || file.toLowerCase() === root.toLowerCase()
-      : file.startsWith(root + "/") || file === root;
-  // also allow exact files directly under root
-  const ok2 =
-    process.platform === "win32"
-      ? file.toLowerCase().startsWith(root.toLowerCase())
-      : file.startsWith(root);
-  if (!ok2) {
+  if (!isInsideDir(root, file)) {
     send(res, 400, { error: "bad path" });
     return true;
   }
@@ -1326,7 +1317,7 @@ function serveInput(res, urlPath, query) {
     return true;
   }
   const file = join(P().input, name);
-  if (!file.startsWith(P().input)) {
+  if (!isInsideDir(P().input, file)) {
     send(res, 400, { error: "bad path" });
     return true;
   }
@@ -1640,6 +1631,7 @@ function scopedPaths(wallet) {
   if (!migratedWallets.has(user.root)) {
     adoptLegacyAssets(user, active, list.map((p) => p.file));
     convertLegacyProjectTrash(user);
+    if (migratedWallets.size >= 5000) migratedWallets.delete(migratedWallets.values().next().value);
     migratedWallets.add(user.root);
   }
   const paths = projectPaths(user, active);
@@ -1770,7 +1762,13 @@ const server = createServer(async (req, res) => {
       res.end();
       return;
     }
-    send(res, e.status || 500, { error: String(e.message || e), ...(e.extra || {}) });
+    const status = e.status || 500;
+    if (PUBLIC_MODE && status >= 500 && !e.extra?.code) {
+      console.error(`[server] ${e.stack || e}`);
+      send(res, status, { error: "Internal Server Error" });
+      return;
+    }
+    send(res, status, { error: String(e.message || e), ...(e.extra || {}) });
   }
 });
 
