@@ -224,6 +224,11 @@ function applyLocale() {
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   if (!$("connect").disabled) $("connect-label").textContent = t("connect");
+  const base = locale === "en" ? "https://studio.w3ir.io/en" : "https://studio.w3ir.io";
+  if ($("back-home")) $("back-home").href = `${base}/`;
+  if ($("foot-home")) $("foot-home").href = `${base}/`;
+  if ($("legal-terms")) $("legal-terms").href = `${base}/terms/`;
+  if ($("legal-privacy")) $("legal-privacy").href = `${base}/privacy/`;
   fillWelcome();
   fillPrice();
 }
@@ -314,7 +319,15 @@ function openModal(providers) {
     b.type = "button";
     b.className = "wallet-row";
     const chain = p.chain === "solana" ? t("chainSol") : t("chainEvm");
-    b.innerHTML = `${iconHtml(p.id)}<span class="label">${p.label}</span><span class="chain">${chain}</span>`;
+    b.innerHTML = iconHtml(p.id);
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "label";
+    labelSpan.textContent = String(p.label || "");
+    const chainSpan = document.createElement("span");
+    chainSpan.className = "chain";
+    chainSpan.textContent = chain;
+    b.appendChild(labelSpan);
+    b.appendChild(chainSpan);
     b.onclick = () => { closeModal(); connect(p); };
     wrap.appendChild(b);
   });
@@ -334,13 +347,22 @@ const modalFocusables = () =>
   [...$("modal").querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
     .filter((el) => el.getClientRects().length > 0);
 
+async function readJsonSafe(res) {
+  try {
+    return await res.json();
+  } catch {
+    return {};
+  }
+}
+
 async function getNonce(address, chainId) {
   setStatus(t("stNonce"));
   let url = `${API_BASE}/auth/nonce?address=${address}`;
   if (Number.isInteger(chainId) && chainId > 0) url += `&chain_id=${chainId}`;
   const nr = await fetch(url);
-  if (!nr.ok) throw new Error(presentErr((await nr.json()).detail || "nonce error"));
-  return nr.json();
+  const body = await readJsonSafe(nr);
+  if (!nr.ok) throw new Error(presentErr(body.detail || body.error || `HTTP ${nr.status}`));
+  return body;
 }
 async function postVerify(address, nonce, signature) {
   setStatus(t("stVerify"));
@@ -355,8 +377,8 @@ async function postVerify(address, nonce, signature) {
       ref: new URLSearchParams(location.search).get("ref") || undefined,
     }),
   });
-  if (!vr.ok) throw new Error(presentErr((await vr.json()).detail || "verify failed"));
-  await vr.json();
+  const body = await readJsonSafe(vr);
+  if (!vr.ok) throw new Error(presentErr(body.detail || body.error || `HTTP ${vr.status}`));
   setStatus(t("stOk"), "ok");
   window.location.href = APP_URL;
 }

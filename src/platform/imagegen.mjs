@@ -52,7 +52,9 @@ async function replicateRun(model, input, token, fetchImpl) {
   });
   if (create.status >= 400) throw new ImageGenError(`${ENGINE_FLUX}: HTTP ${create.status}: ${(await create.text()).slice(0, 200)}`);
   let data = await create.json();
+  const deadline = Date.now() + TIMEOUT;
   while (["starting", "processing"].includes(data.status) && data.urls?.get) {
+    if (Date.now() > deadline) throw new ImageGenError(`${ENGINE_FLUX}: polling timeout`);
     await sleep(1000);
     const poll = await fetchImpl(data.urls.get, { headers: auth, signal: AbortSignal.timeout(30_000) });
     if (poll.status >= 400) throw new ImageGenError(`${ENGINE_FLUX}: HTTP ${poll.status}: ${(await poll.text()).slice(0, 200)}`);

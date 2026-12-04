@@ -8,7 +8,7 @@ import { presentApiError } from "./api-errors.js";
 import { getLocale, t } from "./i18n.js";
 import { parseSseBuffer, settleGenerateStream } from "./render-stream.js";
 import { formatPlan } from "./plan-text.js";
-import { paintStrengthNote, refreshAccount, renderLocalGpuPanel } from "./app-account.js";
+import { openTopup, paintStrengthNote, refreshAccount, renderLocalGpuPanel } from "./app-account.js";
 import { $, api, lockGenerate, playCompletionChime, showTab, state } from "./app.js";
 import { kitArchive, scheduleWorkspaceSave, setBusy, showStagePrice } from "./app-export.js";
 import { loadGallerySets } from "./app-gallery.js";
@@ -41,7 +41,11 @@ function paintGenerateEvent(ev, ui) {
       const a = document.createElement("a");
       a.href = ev.result.url;
       a.target = "_blank";
-      a.innerHTML = `<img src="${ev.result.url}" alt="#${ev.result.edition}" />`;
+      a.rel = "noopener noreferrer";
+      const img = document.createElement("img");
+      img.src = ev.result.url;
+      img.alt = `#${ev.result.edition}`;
+      a.appendChild(img);
       thumbs.appendChild(a);
     }
   } else if (ev.type === "error" && progressText) {
@@ -243,9 +247,34 @@ function setupTraitsImport() {
     el.textContent = text;
     el.className = `small ${cls}`.trim();
   };
-  const apply = (res) => {
+  const apply = (res, { syncChangeKeys = false } = {}) => {
     const draft = ensureDraftTraits();
     draft.items = res.items;
+    const validKeys = new Set((res.items || []).map((t) => t.key).filter(Boolean));
+    const parseKeys = (el) =>
+      String(el?.value || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s && validKeys.has(s));
+    const changeEl = $("c-change");
+    const extraEl = $("c-extra");
+    if (changeEl || extraEl) {
+      let nextChange = parseKeys(changeEl);
+      let nextExtra = parseKeys(extraEl);
+      if (syncChangeKeys || !nextChange.length) {
+        nextChange = [...validKeys];
+        nextExtra = nextExtra.filter((k) => !validKeys.has(k));
+      }
+      if (changeEl) changeEl.value = nextChange.join(", ");
+      if (extraEl) extraEl.value = nextExtra.join(", ");
+      if (state.draftFull) {
+        state.draftFull.promptTemplate = {
+          ...(state.draftFull.promptTemplate || {}),
+          changeKeys: nextChange,
+          extraKeys: nextExtra,
+        };
+      }
+    }
     if (state.draftFull) state.draftFull.traits = draft;
     renderTraitChecklist();
     renderOptionsEditor();
@@ -257,8 +286,9 @@ function setupTraitsImport() {
     const btn = $("ctor-traits-from-layers");
     try {
       setBusy(btn, true);
-      const res = await api("/api/traits/from-layers", { method: "POST", body: JSON.stringify({ items: ensureDraftTraits().items, replace: document.body.dataset.seriesMode === "layers" }) });
-      apply(res);
+      const replace = document.body.dataset.seriesMode === "layers";
+      const res = await api("/api/traits/from-layers", { method: "POST", body: JSON.stringify({ items: ensureDraftTraits().items, replace }) });
+      apply(res, { syncChangeKeys: replace });
       const ok = t("ctor.import.layersOk", { traits: fmtNum(res.traitsAdded), options: fmtNum(res.optionsAdded), skipped: fmtNum(res.skippedCount || 0) });
       const removed = res.traitsRemoved || res.optionsRemoved ? ` ${t("ctor.import.layersRemoved", { traits: fmtNum(res.traitsRemoved || 0), options: fmtNum(res.optionsRemoved || 0) })}` : "";
       const bare = res.withoutLayersCount ? ` ${t("ctor.import.layersBare", { n: fmtNum(res.withoutLayersCount), list: (res.withoutLayers || []).slice(0, 5).join(", ") })}` : "";
@@ -339,23 +369,35 @@ function setupLayersUpload() {
  * Гібрид типовий, коли шари завантажені: без власного вибору автора береться найновіший набір кадрів ШІ
  * (або `prefer` одразу після генерації).
  */
-async function fillComposeOver(prefer = "") {
+let composeOverReq = 0;
+
+export async function fillComposeOver(prefer = "") {
   const sel = $("g-compose-over");
   if (!sel) return;
+  const myReq = ++composeOverReq;
+  const initialVal = sel.value;
+  const initialPicked = sel.dataset.picked || "";
   // the price of composing every frame of the series: by the frame, shown before the button is pressed
   const frames = Number(state.recipes?.length || 0);
   if (frames > 0) showStagePrice("compose", "g-compose-price", { count: frames });
   else if ($("g-compose-price")) $("g-compose-price").textContent = "";
-  const keep = prefer || sel.value;
+  const isLayersOnly = document.body.dataset.seriesMode === "layers";
   try {
     const data = await api("/api/sets");
+    if (myReq !== composeOverReq) return;
+    const userChanged = sel.value !== initialVal || (sel.dataset.picked || "") !== initialPicked;
+    const keep = prefer || (userChanged ? sel.value : (isLayersOnly ? "" : sel.value));
     const sets = (data.sets || []).filter((x) => !String(x.dir).endsWith("-layers") && x.dir !== "layers");
     sel.innerHTML = [`<option value="">${escapeHtml(t("render.layers.overBase"))}</option>`]
       .concat(sets.map((x) => `<option value="${escapeHtml(x.dir)}">${escapeHtml(t("render.layers.overSet", { dir: x.dir, count: x.count }))}</option>`))
       .join("");
-    if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+    if (userChanged) {
+      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+    } else if (isLayersOnly && !sel.dataset.picked) sel.value = "";
+    else if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
     else if (!keep && !sel.dataset.picked && state.hasLayers && sets.length) sel.value = sets[0].dir;
   } catch {
+    if (myReq !== composeOverReq) return;
     sel.innerHTML = `<option value="">${escapeHtml(t("render.layers.overBase"))}</option>`;
   }
 }
@@ -397,6 +439,14 @@ export function setupRender() {
             : t("render.layers.ok", { count: data.count, dir: data.dir }) + (data.resumed ? ` ${t("render.layers.resumed", { n: fmtNum(data.resumed) })}` : "");
         if (data.charged) msg.textContent += ` ${t("render.layers.charged", { n: fmtNum(data.charged) })}`;
       }
+      const composedSet = String(data.dir || "").replace(/^out[\\/]/, "") || (over ? `${over}-layers` : "layers");
+      if (Number(data.count) > 0) {
+        state.lastSet = composedSet;
+        scheduleWorkspaceSave({ lastSet: composedSet });
+        await loadGallerySets();
+        if ($("g-result")) $("g-result").hidden = false;
+      }
+      refreshAccount();
       if (data.mode === "overlay") fillComposeOver();
     } catch (e) {
       if (msg) {
@@ -561,7 +611,9 @@ export function setupRender() {
         state.lastPlan = data;
         $("g-plan-out").textContent = formatPlan(data, t) || data.text || JSON.stringify(data, null, 2);
       }
-      lockGenerate(false);
+      const plannedCount = Number(data.count ?? data.editions?.length ?? 0);
+      const lintOk = data.lint?.ok !== false;
+      lockGenerate(!(plannedCount > 0 && lintOk));
     } catch (e) {
       if ($("g-plan-out")) $("g-plan-out").textContent = e.message;
       lockGenerate(true);
@@ -577,6 +629,7 @@ export function setupRender() {
     const progressPct = $("g-progress-pct");
     const thumbs = $("g-thumbs");
     const ui = { progressBar, progressPct, progressText, thumbs };
+    let myAbort = null;
 
     try {
       if (licenseApplies() && !state.licenseAck) {
@@ -589,8 +642,9 @@ export function setupRender() {
       }
       if (await syncGateCheck()) return;
       renderAbort?.abort();
-      renderAbort = new AbortController();
-      const signal = renderAbort.signal;
+      myAbort = new AbortController();
+      renderAbort = myAbort;
+      const signal = myAbort.signal;
       $("g-run").disabled = true;
       setRenderStop(true);
       if (progressWrap) progressWrap.hidden = false;
@@ -624,7 +678,8 @@ export function setupRender() {
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || errJson.errors || `HTTP ${res.status}`);
+        if (res.status === 402 && typeof openTopup === "function") openTopup();
+        throw new Error(presentApiError({ ...errJson, status: res.status }, t) || `HTTP ${res.status}`);
       }
 
       const ctype = res.headers.get("content-type") || "";
@@ -661,6 +716,15 @@ export function setupRender() {
           }
         }
       }
+      // Flush any trailing SSE event without a final blank line
+      const tailText = buffer + decoder.decode();
+      if (tailText.trim()) {
+        const tail = parseSseBuffer(`${tailText}\n\n`);
+        for (const ev of tail.events) {
+          events.push(ev);
+          paintGenerateEvent(ev, ui);
+        }
+      }
 
       if (signal.aborted) {
         if (progressText) progressText.textContent = t("render.stoppedByUser");
@@ -674,10 +738,12 @@ export function setupRender() {
         progressText.textContent = e.message;
       }
     } finally {
-      setRenderStop(false);
-      renderAbort = null;
-      // Plan may be stale after a run — require Estimate again.
-      lockGenerate(true);
+      if (renderAbort === myAbort) {
+        setRenderStop(false);
+        renderAbort = null;
+        // Plan may be stale after a run — require Estimate again.
+        lockGenerate(true);
+      }
     }
   });
   $("g-open-gallery")?.addEventListener("click", () => showTab("gallery"));
@@ -722,6 +788,7 @@ async function streamCompose(body, signal, onProgress) {
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
+    if (res.status === 402 && typeof openTopup === "function") openTopup();
     throw new Error(presentApiError({ ...json, status: res.status }, t) || `HTTP ${res.status}`);
   }
   if (!String(res.headers.get("content-type") || "").includes("text/event-stream")) return res.json();
@@ -729,18 +796,23 @@ async function streamCompose(body, signal, onProgress) {
   const decoder = new TextDecoder();
   let buffer = "";
   let result = null;
+  const consume = (events) => {
+    for (const ev of events) {
+      if (ev.type === "progress") onProgress(ev);
+      else if (ev.type === "done") result = ev;
+      else if (ev.type === "error") throw new Error(presentApiError({ error: ev.error, code: ev.code }, t));
+    }
+  };
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const parsed = parseSseBuffer(buffer);
     buffer = parsed.rest;
-    for (const ev of parsed.events) {
-      if (ev.type === "progress") onProgress(ev);
-      else if (ev.type === "done") result = ev;
-      else if (ev.type === "error") throw new Error(presentApiError({ error: ev.error, code: ev.code }, t));
-    }
+    consume(parsed.events);
   }
+  const tailText = buffer + decoder.decode();
+  if (tailText.trim()) consume(parseSseBuffer(`${tailText}\n\n`).events);
   if (!result) throw new Error(t("api.generic"));
   return result;
 }

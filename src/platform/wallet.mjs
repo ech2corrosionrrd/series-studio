@@ -109,9 +109,13 @@ export function buildSiweMessage(address, nonce, { domain, uri, chainId, issuedA
   );
 }
 
-/** Phantom sign-in message. */
-export function buildSolanaMessage(wallet, nonce, issuedAt) {
-  return `Series Lab — Sign-In\nWallet: ${wallet}\nNonce: ${nonce}\nIssued: ${issuedAt || utcStamp()}`;
+/** Phantom sign-in message (bound to Domain & URI). */
+export function buildSolanaMessage(wallet, nonce, opts) {
+  const o = typeof opts === "string" ? { issuedAt: opts } : (opts || {});
+  const domain = o.domain ?? (process.env.AUTH_DOMAIN || "localhost");
+  const uri = o.uri ?? (process.env.AUTH_URI || `http://${domain}`);
+  const issued = o.issuedAt || utcStamp();
+  return `Series Lab — Sign-In\nDomain: ${domain}\nURI: ${uri}\nWallet: ${wallet}\nNonce: ${nonce}\nIssued: ${issued}`;
 }
 
 const hexToBytes = (hex) => Uint8Array.from(Buffer.from(hex, "hex"));
@@ -176,7 +180,7 @@ export function verifySolanaSignature(wallet, message, signature) {
 async function rpc(url, method, params, timeoutMs = 15_000) {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: solanaRpcHeaders(url),
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     signal: AbortSignal.timeout(timeoutMs),
   });

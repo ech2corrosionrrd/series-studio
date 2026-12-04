@@ -228,23 +228,22 @@ export function verificationTips(chain, locale = "en") {
 }
 
 async function fitCover(coverBuffer, width, height) {
-  const png = resizePng(coverBuffer, width, height);
-  if (png.ok) return { ok: true, buffer: png.buffer, via: "png" };
   const sharp = await loadSharp();
-  if (!sharp) return { ok: false, reason: png.reason || "not_png" };
-  try {
-    const buffer = await sharp(coverBuffer)
-      .resize(width, height, { fit: "cover", position: "centre" })
-      .png()
-      .toBuffer();
-    const dim = pngDimensions(buffer);
-    if (!dim || dim.width !== width || dim.height !== height) {
-      return { ok: false, reason: "sharp_size_mismatch" };
-    }
-    return { ok: true, buffer, via: "sharp" };
-  } catch (e) {
-    return { ok: false, reason: String(e.message || e) };
+  if (sharp) {
+    try {
+      const buffer = await sharp(coverBuffer)
+        .resize(width, height, { fit: "cover", position: "centre" })
+        .png()
+        .toBuffer();
+      const dim = pngDimensions(buffer);
+      if (dim && dim.width === width && dim.height === height) {
+        return { ok: true, buffer, via: "sharp" };
+      }
+    } catch { /* fall back to pure-JS center-crop PNG resizer */ }
   }
+  const png = resizePng(coverBuffer, width, height, { fit: "cover" });
+  if (png.ok) return { ok: true, buffer: png.buffer, via: "png" };
+  return { ok: false, reason: png.reason || "not_png" };
 }
 
 /**

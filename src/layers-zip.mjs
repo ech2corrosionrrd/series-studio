@@ -160,14 +160,45 @@ export async function importLayersZip(buffer, layerDir, { clear = false, limits 
 
   mkdirSync(dirname(layerDir), { recursive: true });
   const stage = mkdtempSync(join(dirname(layerDir), ".layers-upload-"));
+  const readEntryBounded = (entry, rel, maxFile, maxTotalRemaining) =>
+    new Promise((resolveBuf, rejectBuf) => {
+      const stream = entry.nodeStream();
+      const chunks = [];
+      let size = 0;
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        stream.destroy();
+        rejectBuf(err);
+      };
+      stream.on("data", (chunk) => {
+        if (settled) return;
+        size += chunk.length;
+        if (size > maxFile) {
+          fail(new LayersZipError("file_too_large", `${rel}: larger than ${Math.round(maxFile / 1048576)} MB`));
+          return;
+        }
+        if (size > maxTotalRemaining) {
+          fail(new LayersZipError("upload_too_large", `unpacked layers exceed ${Math.round(limits.totalBytes / 1048576)} MB`));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      stream.on("end", () => {
+        if (settled) return;
+        settled = true;
+        resolveBuf(Buffer.concat(chunks, size));
+      });
+      stream.on("error", (e) => fail(new LayersZipError("bad_zip", `failed to unpack ${rel}: ${e.message}`)));
+    });
   try {
     let total = 0;
     const staged = [];
     for (const a of accepted) {
-      const buf = await a.entry.async("nodebuffer");
-      if (buf.length > limits.fileBytes) throw new LayersZipError("file_too_large", `${a.rel}: larger than ${Math.round(limits.fileBytes / 1048576)} MB`);
+      const remaining = limits.totalBytes - total;
+      const buf = await readEntryBounded(a.entry, a.rel, limits.fileBytes, remaining);
       total += buf.length;
-      if (total > limits.totalBytes) throw new LayersZipError("upload_too_large", `unpacked layers exceed ${Math.round(limits.totalBytes / 1048576)} MB`);
       checkPngHeader(buf, a.rel, limits);
       const dest = join(stage, a.rel);
       mkdirSync(dirname(dest), { recursive: true });

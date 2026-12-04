@@ -118,7 +118,7 @@ export async function runFulfillment(txId, wallet, kind, detail, { log = console
   try {
     const sugarRoot = process.env.SUGAR_PROJECT_PATH || resolve("..", "Sugar");
     const code = await new Promise((done) => {
-      const child = spawn(process.execPath, [join(sugarRoot, "scripts", "transfer-nft.mjs"), wallet, detail], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [join(sugarRoot, "scripts", "transfer-nft.mjs"), wallet, detail], { stdio: ["ignore", "ignore", "pipe"] });
       let err = "";
       child.stderr.on("data", (d) => { err += d; });
       child.on("error", (e) => { err += e.message; done(-1); });

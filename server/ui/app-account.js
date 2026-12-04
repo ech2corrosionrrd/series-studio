@@ -8,7 +8,7 @@ import { groupHistory, historyLabel } from "./history.js";
 import { applyTips, hasKey, t, tipText } from "./i18n.js";
 import { applyAdminNav } from "./app-admin.js";
 import { $, api, showTab, state } from "./app.js";
-import { setBusy } from "./app-export.js";
+import { setBusy, syncStorageStatus } from "./app-export.js";
 import { renderHelp, tList } from "./app-help.js";
 import { escapeHtml } from "./app-overview.js";
 
@@ -282,6 +282,8 @@ function perCreditUsd(usd, credits) {
   return `≈ ${fmtUsdLocale(Number(usd) / c, 3)}/${t("acct.creditsShort")}`;
 }
 
+let lastHelpKey = null;
+
 export async function refreshAccount() {
   let me;
   try {
@@ -290,8 +292,13 @@ export async function refreshAccount() {
     return;
   }
   state.account = me;
+  syncStorageStatus();
   applyAdminNav();
-  renderHelp();
+  const helpKey = `${Boolean(me.admin)}:${me.mode || ""}`;
+  if (helpKey !== lastHelpKey) {
+    lastHelpKey = helpKey;
+    renderHelp();
+  }
   const box = $("acct");
   const isPublic = me.mode === "public";
   if (box) box.hidden = !isPublic;
@@ -647,7 +654,7 @@ export function setupAccount() {
       if (msg) msg.textContent = t("ui.working");
       await api("/api/account/delete-data", { method: "POST", body: JSON.stringify({ confirm: dataConfirm.value.trim() }) });
       if (msg) msg.textContent = t("data.done");
-      await fetch("/auth/logout", { method: "POST" }).catch(() => {});
+      await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
       setTimeout(() => { location.href = "/login"; }, 1500);
     } catch (e) {
       if (msg) msg.textContent = e.message;
@@ -655,7 +662,7 @@ export function setupAccount() {
     }
   });
   $("acct-logout")?.addEventListener("click", async () => {
-    await fetch("/auth/logout", { method: "POST" }).catch(() => {});
+    await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
     location.href = "/login";
   });
   $("holder-check")?.addEventListener("click", async () => {

@@ -33,6 +33,7 @@ describe("a new series starts neutral", { skip: CHROME ? false : "no Chrome/Chro
     page.on("pageerror", (e) => pageErrors.push(e.message));
     await page.goto(`http://127.0.0.1:${studio.port}/studio/`);
     await page.waitForSelector("#o-name");
+    await page.waitForFunction(() => document.querySelectorAll("#opt-trait-key option").length > 1);
     await page.uncheck("#path-beginner");
   });
   after(async () => {

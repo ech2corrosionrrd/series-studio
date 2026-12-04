@@ -61,7 +61,7 @@ export function openRarityByEdition(preset, recipes) {
 }
 
 function roundPct(n) {
-  return Math.round(n * 1000) / 10; // 1 decimal place
+  return Math.round(n * 10) / 10; // 1 decimal place (n is already 0..100)
 }
 
 /**

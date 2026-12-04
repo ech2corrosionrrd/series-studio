@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://w3ir.io/sitemap.xml
+Sitemap: https://lab.w3ir.io/sitemap.xml

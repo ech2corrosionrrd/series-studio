@@ -14,10 +14,11 @@ import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { exec } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensurePng, imageFormat } from "../src/png-normalize.mjs";
+import { dnaKeysFromItems } from "../src/recipes.mjs";
 import { buildRecipes, dna, duplicates, loadTraitsFromPreset, validatePreset, validatePresetSemantics, validateArchive, lintPrompt, lintPrompts, computeRarity, collectConflicts, checkImageFile, filterRedoEditions, getTelegramConfig } from "../src/index.mjs";
 import { quoteStage } from "../src/platform/stage-pricing.mjs";
 import { readSetLineage } from "../src/set-lineage.mjs";
@@ -107,7 +108,7 @@ import { solPayInfo } from "../src/platform/solpay.mjs";
 import { isAdmin } from "../src/platform/ops.mjs";
 import { providersSnapshot, keyHealth, providerFloatStatus } from "../src/platform/providers.mjs";
 import { checkPromptSafetySync, safetyMessage } from "../src/platform/safety.mjs";
-import { writeJsonAtomic } from "../src/fs-safe.mjs";
+import { isInsideDir, writeJsonAtomic } from "../src/fs-safe.mjs";
 import { diskMessage, diskStatus, forgetUsage, noteWrite, presetLimitIssues, quotaConfig } from "../src/quota.mjs";
 import { adoptLegacyAssets, admitProject, convertLegacyProjectTrash, initialActiveProject, deletedProjectFile, ensureProjectDirs, isProject, loadProjects, pruneWalletTrash, trashRetentionDays, projectIdOf, projectPaths, projectQuota, projectsConfig, readActiveProject, registerProject, restoreDeletedProject, saveProjects, writeActiveProject } from "../src/projects.mjs";
 import { LayersZipError } from "../src/layers-zip.mjs";
@@ -369,11 +370,13 @@ function blockLicenseCharge(res, warning, body) {
  * Flat stage fee (archive / deploy kit / marketplace kit / optional Arweave upload).
  * Does not use the generation rate limit. Local mode does not charge.
  */
-function refundStage(paid) {
+function refundStage(paid, amount = null) {
   const charge = paid?.charge;
   if (!charge) return;
+  const toRefund = amount == null ? charge.amount : Math.min(charge.amount, Math.max(0, Math.trunc(amount)));
+  if (!(toRefund > 0)) return;
   try {
-    refundCredits(charge.wallet, charge.amount, { engine: charge.engine, note: `refund: ${charge.note}` });
+    refundCredits(charge.wallet, toRefund, { engine: charge.engine, note: `refund: ${charge.note}` });
   } catch (e) {
     console.error(`[credits] stage refund failed for ${charge.wallet}: ${e.message}`);
   }
@@ -391,14 +394,17 @@ function assertCanPayStage(stage, opts = {}) {
 
 function chargeStage(stage, opts = {}) {
   const quote = quoteStage(stage, opts);
-  if (!PUBLIC_MODE) return { quote, charge: null };
+  const minCredits = Number.isInteger(opts.minCredits) && opts.minCredits > 0 ? opts.minCredits : 0;
+  const credits = Math.max(quote.credits || 0, minCredits);
+  const finalQuote = credits === quote.credits ? quote : { ...quote, credits };
+  if (!PUBLIC_MODE) return { quote: finalQuote, charge: null };
   const wallet = currentWallet();
   if (!wallet) throw httpError(401, "Sign in with your wallet first", { code: "auth" });
-  if (!quote.credits) return { quote, charge: null };
+  if (!credits) return { quote: finalQuote, charge: null };
   const note = (opts.storage ?? opts.ipfs) && opts.zip === false ? "arweave upload" : String(stage).replaceAll("_", " ");
   const engine = `stage:${stage}`;
-  if (!deductCredits(wallet, quote.credits, { engine, note })) throw insufficient(wallet, quote.credits);
-  return { quote, charge: { wallet, amount: quote.credits, engine, note } };
+  if (!deductCredits(wallet, credits, { engine, note })) throw insufficient(wallet, credits);
+  return { quote: finalQuote, charge: { wallet, amount: credits, engine, note } };
 }
 
 /**
@@ -733,7 +739,7 @@ function loadTemplateById(id) {
 
 function makeArchive(preset) {
   const recipes = buildRecipes(preset, { items: preset.overrides || {} });
-  const traitKeys = loadTraitsFromPreset(preset).map((t) => t.key);
+  const traitKeys = dnaKeysFromItems(loadTraitsFromPreset(preset));
   const dupes = duplicates(recipes, traitKeys);
   const archive = {
     schema: "series-archive/v0",
@@ -940,7 +946,14 @@ function syncGenesisForSet(setName) {
     const setDir = join(P().out, dirName);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) return;
     const preset = presetForSet(dirName);
-    if (genesisEnabled(preset)) syncGenesisImage({ inputDir: P().input, setDir });
+    if (genesisEnabled(preset)) {
+      syncGenesisImage({ inputDir: P().input, setDir });
+    } else if (preset) {
+      // Genesis turned off: remove stale 0.<ext> copies so edition #0 does not leak into Review/export.
+      for (const e of ["png", "jpg", "jpeg", "webp"]) {
+        rmSync(join(setDir, `0.${e}`), { force: true });
+      }
+    }
   } catch (e) {
     console.warn(`[genesis] review sync skipped: ${e.message}`);
   }
@@ -1110,7 +1123,7 @@ function serveOut(res, urlPath, query) {
     return true;
   }
   const file = join(P().out, rel);
-  if (!file.startsWith(P().out)) {
+  if (!isInsideDir(P().out, file)) {
     send(res, 400, { error: "bad path" });
     return true;
   }
@@ -1208,19 +1221,40 @@ const MIME = {
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
+  ".zip": "application/zip",
 };
 
-/** `width` (from `?w=`) asks for a thumbnail of a PNG; any other file, or a PNG we cannot read, is sent whole. */
+/** `width` (from `?w=`) asks for a thumbnail of a PNG; ZIPs and large files stream so large bundles never OOM the server. */
 function sendFile(res, filePath, { width = 0, cacheable = false } = {}) {
-  if (!existsSync(filePath) || !statSync(filePath).isFile()) return false;
+  if (!existsSync(filePath)) return false;
+  const st = statSync(filePath);
+  if (!st.isFile()) return false;
   const ext = extname(filePath).toLowerCase();
   if (width && ext === ".png") {
-    const thumb = cachedThumbnail(filePath, statSync(filePath), () => readFileSync(filePath), width);
+    const thumb = cachedThumbnail(filePath, st, () => readFileSync(filePath), width);
     if (thumb) {
       // The gallery URLs carry ?v=<mtime>, so a thumbnail may be kept by the browser; "private" because Cloudflare would otherwise cache a signed-in image.
       send(res, 200, thumb, "image/png", cacheable ? { "Cache-Control": "private, max-age=3600" } : {});
       return true;
     }
+  }
+  const safeName = basename(filePath).replace(/["\\\r\n]/g, "_");
+  const isZip = ext === ".zip";
+  if (isZip || st.size > 5 * 1024 * 1024) {
+    res.writeHead(200, {
+      "Content-Type": MIME[ext] || "application/octet-stream",
+      "Content-Length": String(st.size),
+      "Cache-Control": "no-store",
+      ...(isZip ? { "Content-Disposition": `attachment; filename="${safeName}"` } : {}),
+    });
+    const stream = createReadStream(filePath);
+    stream.on("error", () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    res.on("close", () => stream.destroy());
+    stream.pipe(res);
+    return true;
   }
   send(res, 200, readFileSync(filePath), MIME[ext] || "application/octet-stream");
   return true;
@@ -1267,16 +1301,7 @@ function serveUi(req, res, urlPath) {
   }
   const root = resolve(UI);
   const file = resolve(root, rel);
-  const ok =
-    process.platform === "win32"
-      ? file.toLowerCase().startsWith(root.toLowerCase() + "\\") || file.toLowerCase() === root.toLowerCase()
-      : file.startsWith(root + "/") || file === root;
-  // also allow exact files directly under root
-  const ok2 =
-    process.platform === "win32"
-      ? file.toLowerCase().startsWith(root.toLowerCase())
-      : file.startsWith(root);
-  if (!ok2) {
+  if (!isInsideDir(root, file)) {
     send(res, 400, { error: "bad path" });
     return true;
   }
@@ -1292,7 +1317,7 @@ function serveInput(res, urlPath, query) {
     return true;
   }
   const file = join(P().input, name);
-  if (!file.startsWith(P().input)) {
+  if (!isInsideDir(P().input, file)) {
     send(res, 400, { error: "bad path" });
     return true;
   }
@@ -1430,10 +1455,10 @@ async function runPrimaryGenerate({ wish, engine, strength, useRef = false, make
 async function handleApi(req, res, url) {
   const { pathname } = url;
 
-  // Operator-only views in public mode: server keys, server-wide spend, economy, Telegram test.
+  // Operator-only views in public mode: server keys, server-wide spend, economy, diagnostics, Telegram test.
   if (
     PUBLIC_MODE &&
-    ["/api/spend", "/api/resources", "/api/engines/status", "/api/admin/economy", "/api/admin/resources/plan", "/api/admin/resources/balance", "/api/admin/resources/alert", "/api/admin/resources/note", "/api/notifications/test"].includes(pathname) &&
+    ["/api/spend", "/api/resources", "/api/engines/status", "/api/engines/test", "/api/doctor", "/api/storage/status", "/api/admin/economy", "/api/admin/resources/plan", "/api/admin/resources/balance", "/api/admin/resources/alert", "/api/admin/resources/note", "/api/notifications/test"].includes(pathname) &&
     !isAdmin(currentWallet())
   ) {
     return send(res, 403, { error: "admin only" });
@@ -1443,7 +1468,7 @@ async function handleApi(req, res, url) {
   // platform routes live in server/routes/platform.mjs.
   if (
     await handlePlatformRoutes({
-      req, res, url, pathname, DATA_DIR, KEYS_PATH, LOCAL_ONLY_ENGINES, P, PORT, PUBLIC_MODE, baseStatus, currentWallet, listSetImages, localGpuPolicy, readMarks, renderLog, safeSetName, storageInfo, trackFunnel, userPaths, walletProjects,
+      req, res, url, pathname, DATA_DIR, KEYS_PATH, LOCAL_ONLY_ENGINES, P, PORT, PUBLIC_MODE, baseStatus, clearWalletCaches, currentWallet, listSetImages, localGpuPolicy, readMarks, renderLog, safeSetName, storageInfo, trackFunnel, userPaths, walletProjects,
     })
   ) return;
 
@@ -1473,7 +1498,7 @@ async function handleApi(req, res, url) {
   // recipes routes live in server/routes/recipes.mjs.
   if (
     await handleRecipeRoutes({
-      req, res, url, pathname, P, checkPreset, enrichRecipe, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, makeArchive, recipesPayload, traitsEqual,
+      req, res, url, pathname, P, checkPreset, enrichRecipe, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, makeArchive, presetRev, recipesPayload, traitsEqual,
     })
   ) return;
 
@@ -1487,14 +1512,14 @@ async function handleApi(req, res, url) {
   // archives routes live in server/routes/archives.mjs.
   if (
     await handleArchiveRoutes({
-      req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive,
+      req, res, url, pathname, archiveToCsv, archiveToTxt, checkPreset, listArchives, loadArchiveFile, loadPresetByFile, loadPresetForArchive, presetRev,
     })
   ) return;
 
   // base routes live in server/routes/base.mjs.
   if (
     await handleBaseRoutes({
-      req, res, url, pathname, P, assertWalletDisk, baseStatus, blockedPrompts, chargeCredits, inferRole, listBases, mimeOf, noteDiskWrite, nowIsoKyiv, readWish, refundCharge, runPrimaryGenerate, toTrash, visionCreditCost,
+      req, res, url, pathname, P, assertSpend, assertWalletDisk, baseStatus, blockedPrompts, chargeCredits, inferRole, listBases, mimeOf, noteDiskWrite, nowIsoKyiv, readWish, refundCharge, runPrimaryGenerate, toTrash, visionCreditCost,
     })
   ) return;
 
@@ -1515,42 +1540,42 @@ async function handleApi(req, res, url) {
   // review routes live in server/routes/review.mjs.
   if (
     await handleReviewRoutes({
-      req, res, url, pathname, P, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks,
+      req, res, url, pathname, P, assertSpend, assertWalletDisk, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, noteDiskWrite, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks,
     })
   ) return;
 
   // storage routes live in server/routes/storage.mjs.
   if (
     await handleStorageRoutes({
-      req, res, url, pathname, P, chargeStage, refundStage, safeSetName,
+      req, res, url, pathname, P, PUBLIC_MODE, chargeStage, currentWallet, refundStage, safeSetName,
     })
   ) return;
 
   // Release kits: launchpad profiles, portals and config, launch advisor, deploy kit and marketplace kit.
   if (
     await handleKitRoutes({
-      req, res, url, pathname, P, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadSeriesContext, readMarks, refundStage, rejectSecrets, releaseArchive, resolveLocale, safeSetName,
+      req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadSeriesContext, noteDiskWrite, readMarks, refundStage, rejectSecrets, releaseArchive, resolveLocale, safeSetName,
     })
   ) return;
 
   // export routes live in server/routes/export.mjs.
   if (
     await handleExportRoutes({
-      req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel,
+      req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, noteDiskWrite, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel,
     })
   ) return;
 
   // layers routes live in server/routes/layers.mjs.
   if (
     await handleLayerRoutes({
-      req, res, url, pathname, P, assertCanPayStage, chargeStage, assertWalletDisk, forgetDiskUsage, baseStatus, loadPresetByFile, loadSeriesContext, readRawBody, rejectSecrets, safeSetName, toTrash,
+      req, res, url, pathname, P, assertCanPayStage, chargeStage, refundStage, assertWalletDisk, forgetDiskUsage, baseStatus, loadPresetByFile, loadSeriesContext, readRawBody, rejectSecrets, safeSetName, toTrash,
     })
   ) return;
 
   // tools routes live in server/routes/tools.mjs.
   if (
     await handleToolRoutes({
-      req, res, url, pathname, P, PUBLIC_MODE, ROOT, baseStatus, currentWallet, listArchives, listSetImages, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, readMarks, readWorkspace, safeSetName, writeWorkspace,
+      req, res, url, pathname, P, PUBLIC_MODE, ROOT, assertWalletDisk, baseStatus, currentWallet, listArchives, listSetImages, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, noteDiskWrite, readMarks, readWorkspace, safeSetName, writeWorkspace,
     })
   ) return;
 
@@ -1587,6 +1612,11 @@ function userPaths(wallet) {
  * assets the wallet already had move into it once (see adoptLegacyAssets).
  */
 const migratedWallets = new Set(); // wallet folders whose one-time asset migrations are done (each leaves a marker file)
+function clearWalletCaches(_wallet, walletRoot) {
+  if (!walletRoot) return;
+  migratedWallets.delete(walletRoot);
+  forgetUsage(walletRoot);
+}
 function scopedPaths(wallet) {
   const user = userPaths(wallet);
   const list = loadProjects(user, templatePresetFiles());
@@ -1601,6 +1631,7 @@ function scopedPaths(wallet) {
   if (!migratedWallets.has(user.root)) {
     adoptLegacyAssets(user, active, list.map((p) => p.file));
     convertLegacyProjectTrash(user);
+    if (migratedWallets.size >= 5000) migratedWallets.delete(migratedWallets.values().next().value);
     migratedWallets.add(user.root);
   }
   const paths = projectPaths(user, active);
@@ -1712,6 +1743,10 @@ const server = createServer(async (req, res) => {
   if (req.method === "POST" && String(req.url || "").split("?")[0] === CSP_REPORT_PATH) return handleCspReport(req, res);
   try {
     const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    if (PLATFORM_ON && (url.pathname === "/auth/nonce" || url.pathname === "/auth/verify" || url.pathname === "/auth/logout")) {
+      const blocked = checkApiRequest({ method: req.method, headers: req.headers, path: url.pathname }, { allowedHosts: ALLOWED_HOSTS, port: PORT });
+      if (blocked) return send(res, 403, { error: blocked, detail: blocked });
+    }
     if (PLATFORM_ON && (await handlePlatform(req, res, url))) return;
     if (!PUBLIC_MODE) return await handleRequest(req, res, url);
     const wallet = sessionWallet(req);
@@ -1727,7 +1762,13 @@ const server = createServer(async (req, res) => {
       res.end();
       return;
     }
-    send(res, e.status || 500, { error: String(e.message || e), ...(e.extra || {}) });
+    const status = e.status || 500;
+    if (PUBLIC_MODE && status >= 500 && !e.extra?.code) {
+      console.error(`[server] ${e.stack || e}`);
+      send(res, status, { error: "Internal Server Error" });
+      return;
+    }
+    send(res, status, { error: String(e.message || e), ...(e.extra || {}) });
   }
 });
 

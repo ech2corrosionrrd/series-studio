@@ -11,7 +11,7 @@
  * It does not recognise a face. A mirrored base scores like the base, and it
  * assumes the chest-up, centred framing the prompt template asks for.
  */
-import { decodePngRgba, aHashPng, hamming } from "./dupes.mjs";
+import { decodePngRgba, rgbaTo8x8, aHashFromGray, hamming } from "./dupes.mjs";
 
 export const SIMILARITY_METHOD = "hog-aligned-1";
 /**
@@ -124,6 +124,7 @@ function candidateBoxes() {
 }
 
 const BOXES = candidateBoxes();
+const baseCache = new WeakMap();
 
 /**
  * @param {Buffer} imageBuf rendered frame (PNG)
@@ -133,9 +134,18 @@ const BOXES = candidateBoxes();
  */
 export function similarityToBase(imageBuf, baseBuf) {
   const a = decodePngRgba(imageBuf);
-  const b = decodePngRgba(baseBuf);
-  const distance = hamming(aHashPng(imageBuf), aHashPng(baseBuf));
-  const baseHog = hog(cropGrid(reduceLuma(b.rgba, b.width, b.height), BASE_BOX));
+  const aHashA = aHashFromGray(rgbaTo8x8(a.rgba, a.width, a.height));
+  let baseEntry = baseBuf && typeof baseBuf === "object" ? baseCache.get(baseBuf) : null;
+  if (!baseEntry) {
+    const b = decodePngRgba(baseBuf);
+    baseEntry = {
+      aHash: aHashFromGray(rgbaTo8x8(b.rgba, b.width, b.height)),
+      baseHog: hog(cropGrid(reduceLuma(b.rgba, b.width, b.height), BASE_BOX)),
+    };
+    if (baseBuf && typeof baseBuf === "object") baseCache.set(baseBuf, baseEntry);
+  }
+  const distance = hamming(aHashA, baseEntry.aHash);
+  const baseHog = baseEntry.baseHog;
   const frame = reduceLuma(a.rgba, a.width, a.height);
   let score;
   let method = SIMILARITY_METHOD;

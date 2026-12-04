@@ -4,7 +4,7 @@
 # Cloudflare, same origin certificate). Rollback: phase3-rollback.sh.
 
 http://lab.w3ir.io {
-	reverse_proxy serieslab:5344
+	redir https://lab.w3ir.io{uri} 301
 }
 https://lab.w3ir.io {
 	import origin_tls

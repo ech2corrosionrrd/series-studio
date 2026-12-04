@@ -62,12 +62,16 @@ export function walkBytes(dir) {
 }
 
 const cache = new Map(); // root → { at, bytes }
+const MAX_QUOTA_CACHE = 2000;
 const TTL_MS = 15_000;
 
 export function usedBytes(root, { now = Date.now(), ttlMs = TTL_MS } = {}) {
   const hit = cache.get(root);
   if (hit && now - hit.at < ttlMs) return hit.bytes;
   const bytes = walkBytes(root);
+  if (cache.size >= MAX_QUOTA_CACHE && !cache.has(root)) {
+    cache.delete(cache.keys().next().value);
+  }
   cache.set(root, { at: now, bytes });
   return bytes;
 }

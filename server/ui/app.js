@@ -10,7 +10,7 @@ import { renderSystem, setupHints, setupLang, setupSystemPane, stopSystemTimer }
 import { refreshBaseStatus, setupBase } from "./app-base.js";
 import { fillExportSets, fillKitSets, paintDeployCommands, renderPath, restoreWorkspace, setupExport, setupKits, setupPath, showCurationPrice, showStagePrice } from "./app-export.js";
 import { loadGalleryDir, loadGallerySets, renderGallery } from "./app-gallery.js";
-import { paintPilotDefault, refreshCtorLayers, refreshLayersStatus, setupRender } from "./app-generate.js";
+import { fillComposeOver, paintPilotDefault, refreshCtorLayers, refreshLayersStatus, setupRender } from "./app-generate.js";
 import { setupHelp } from "./app-help.js";
 import { fillConstructor, setupConstructor, setupOverview } from "./app-options.js";
 import { escapeHtml, loadPresets, loadTemplates, renderCtorSummary, renderFacts, renderSteps } from "./app-overview.js";
@@ -91,6 +91,7 @@ export function playCompletionChime() {
       osc.start(now + i * 0.12);
       osc.stop(now + i * 0.12 + 0.4);
     });
+    setTimeout(() => ctx.close().catch(() => {}), 600);
   } catch {}
 }
 
@@ -167,6 +168,10 @@ export function showTab(name) {
     fillExportSets();
     fillArchiveSelect();
     showStagePrice("archive", "x-price", { zip: true });
+    const aiMarkEl = $("x-ai-mark");
+    if (aiMarkEl && !aiMarkEl.dataset.touched && document.body.dataset.seriesMode === "layers") {
+      aiMarkEl.checked = false;
+    }
   }
   if (name === "deploy" || name === "market") {
     fillExportSets().then(() => fillKitSets()).catch(() => {});
@@ -191,7 +196,9 @@ export function showTab(name) {
     paintPilotDefault();
     lockGenerate(true);
     refreshLayersStatus();
+    fillComposeOver();
   }
+  if (name !== "admin") stopSystemTimer();
   if (name === "admin") {
     const current = document.querySelector(".admin-pane.on")?.id?.replace(/^admin-/, "");
     showAdminPane(adminPane || current || "sys");
@@ -447,14 +454,16 @@ async function renderMoveSet(projects, current) {
 }
 
 /** "My projects": every collection is a project you can reopen; beyond the free ones a new project costs credits once. */
-export async function renderProjects() {
+export async function renderProjects(prefetched = null) {
   const list = $("projects-list");
   if (!list) return;
-  let data;
-  try {
-    data = await api("/api/projects");
-  } catch {
-    return;
+  let data = prefetched;
+  if (!data) {
+    try {
+      data = await api("/api/projects");
+    } catch {
+      return;
+    }
   }
   state.assetsPerProject = Boolean(data.assetsPerProject);
   state.activeProject = data.active || null;
@@ -599,13 +608,13 @@ async function boot() {
   renderSteps();
   renderFacts();
   renderCtorSummary();
-  renderProjects();
+  renderProjects(pr);
   await loadGallerySets();
   if (state.galleryDir) await loadGalleryDir(state.galleryDir);
   else renderGallery();
   if (state.account?.admin) await renderResources();
   await fillExportSets();
-  await restoreWorkspace();
+  await restoreWorkspace(ws);
   applyI18n(document);
   relabelEngineSelects();
   showFlash();

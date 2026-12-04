@@ -4,13 +4,14 @@
 # Run:    see deploy/series-lab/docker-compose.yml and docs/HOSTING.md
 # At run time set SERIES_ALLOWED_HOSTS and AUTH_DOMAIN to the studio hostname.
 # The image does not bake those in, and the process exits if they are missing.
-FROM node:24-alpine
+FROM node:24.21-alpine
 
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY package.json package-lock.json REVISION* ./
-RUN npm ci --omit=dev && npm cache clean --force
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force && node -e "import('sharp').then(() => console.log('sharp ok'))"
+COPY REVISION* ./
 
 COPY bin ./bin
 COPY src ./src

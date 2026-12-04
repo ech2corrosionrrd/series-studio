@@ -10,8 +10,11 @@ export function focusables(root) {
   return [...root.querySelectorAll(FOCUSABLE)].filter(shown);
 }
 
+const modalStack = [];
+
 /** Starts trapping focus in `overlay`; returns the function that stops it. */
 export function trapFocus(overlay) {
+  modalStack.push(overlay);
   const first = focusables(overlay)[0];
   if (first) first.focus();
   else {
@@ -19,6 +22,8 @@ export function trapFocus(overlay) {
     overlay.focus();
   }
   const onKey = (e) => {
+    // Only the topmost open modal handles Escape and Tab when modals are nested (e.g. lightbox over versions).
+    if (modalStack[modalStack.length - 1] !== overlay) return;
     if (e.key === "Escape" && overlay.hasAttribute("data-esc-close")) {
       overlay.hidden = true;
       return;
@@ -44,7 +49,11 @@ export function trapFocus(overlay) {
     }
   };
   document.addEventListener("keydown", onKey, true);
-  return () => document.removeEventListener("keydown", onKey, true);
+  return () => {
+    document.removeEventListener("keydown", onKey, true);
+    const idx = modalStack.lastIndexOf(overlay);
+    if (idx >= 0) modalStack.splice(idx, 1);
+  };
 }
 
 // The last element focused outside every window: the button that opened one. The window's own code may move focus
@@ -54,9 +63,15 @@ let lastOutside = null;
 function watch(overlay) {
   let release = null;
   let opener = null;
+  if (overlay.classList.contains("overlay")) {
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay && overlay.hasAttribute("data-esc-close")) overlay.hidden = true;
+    });
+  }
   const sync = () => {
     if (!overlay.hidden && !release) {
-      opener = lastOutside?.isConnected ? lastOutside : document.activeElement;
+      const top = modalStack[modalStack.length - 1];
+      opener = top ? document.activeElement : (lastOutside?.isConnected ? lastOutside : document.activeElement);
       release = trapFocus(overlay);
     } else if (overlay.hidden && release) {
       release();

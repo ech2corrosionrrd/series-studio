@@ -173,7 +173,7 @@ export async function completeWalletSignIn(wallet, { db = openDb(), balanceCheck
     const g = check.ok ? welcomeGrant(db) : { amount: 0, note: WELCOME_NOTE };
     db.prepare("INSERT INTO users (wallet_address, credits_balance, created_at, verified_at) VALUES (?, ?, ?, ?)").run(wallet, g.amount, now, now);
     if (g.amount) logTransaction(db, wallet, "welcome", g.amount, { note: g.note });
-    return { welcomed: true, balance: g.amount, denied: !g.amount && !check.unknown };
+    return { welcomed: g.amount > 0, balance: g.amount, denied: !g.amount && !check.unknown };
   });
   if (result.denied) recordFunnelEvent(wallet, "welcome_denied", null, db);
   else if (check.unknown) recordFunnelEvent(wallet, "welcome_check_failed", null, db);
@@ -296,7 +296,8 @@ export function checkGenerationRate(wallet, db = openDb()) {
 }
 
 // ── Referrals ────────────────────────────────────────────────────────────────
-export const referralBonusCredits = () => envInt("REFERRAL_BONUS_CREDITS", 50);
+// Default 25 credits keeps the $4.99 Start pack above the $0.03/cr margin floor even with welcome credits.
+export const referralBonusCredits = () => envInt("REFERRAL_BONUS_CREDITS", 25);
 
 /** Deterministic opaque code (HMAC, base32, 10 chars). */
 export function referralCodeFor(wallet, db = openDb()) {
@@ -349,12 +350,16 @@ export function rewardReferral(invitee, { db = openDb(), notify } = {}) {
   const bonus = referralBonusCredits();
   if (bonus <= 0) return false;
   try { invitee = normalizeWallet(invitee); } catch { return false; }
-  const row = db.prepare("SELECT referrer_address FROM referrals WHERE invitee_address = ? AND rewarded_at IS NULL").get(invitee);
-  if (!row) return false;
-  const claimed = db.prepare("UPDATE referrals SET rewarded_at = ?, reward_credits = ? WHERE invitee_address = ? AND rewarded_at IS NULL").run(nowIso(), bonus, invitee).changes === 1;
-  if (!claimed) return false;
-  grantCredits(row.referrer_address, bonus, { note: `Реферальний бонус за ${shortWallet(invitee)}`, db });
-  notify?.(`🎁 Series Lab · реферальний бонус\n+${bonus} кредитів рефереру ${shortWallet(row.referrer_address)}\nза першу оплату ${shortWallet(invitee)}`);
+  const referrer = tx(db, () => {
+    const row = db.prepare("SELECT referrer_address FROM referrals WHERE invitee_address = ? AND rewarded_at IS NULL").get(invitee);
+    if (!row) return "";
+    const claimed = db.prepare("UPDATE referrals SET rewarded_at = ?, reward_credits = ? WHERE invitee_address = ? AND rewarded_at IS NULL").run(nowIso(), bonus, invitee).changes === 1;
+    if (!claimed) return "";
+    grantCredits(row.referrer_address, bonus, { note: `Реферальний бонус за ${shortWallet(invitee)}`, db });
+    return row.referrer_address;
+  });
+  if (!referrer) return false;
+  notify?.(`🎁 Series Lab · реферальний бонус\n+${bonus} кредитів рефереру ${shortWallet(referrer)}\nза першу оплату ${shortWallet(invitee)}`);
   return true;
 }
 

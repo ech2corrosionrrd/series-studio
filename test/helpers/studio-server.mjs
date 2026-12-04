@@ -93,6 +93,7 @@ export async function startStudio({ mode = "public", adminWallet = false, extraE
   const env = {
     ...process.env,
     SERIES_MODE: mode,
+    SERIES_SKIP_DOTENV: "1",
     SERIES_DATA_DIR: dir,
     SERIES_KEYS_FILE: join(dir, "no-keys.env"),
     // the developer's own .env (real keys, partner keys, Telegram) must not change what the tests see

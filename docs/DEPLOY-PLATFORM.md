@@ -44,7 +44,7 @@
 
 Копія, яку ніхто не пробував відкрити, не є бекапом, тому перевірки не пропускайте. За збою `verify-backup.sh` завершується з кодом 1 і пише в `logs/verify.log`; якщо в `backup.env` задано `SERIES_TELEGRAM_BOT_TOKEN` і `SERIES_TELEGRAM_CHAT_ID`, надсилає алерт у Telegram. Локально те саме робить `npm run backup` ([GUIDE.md](./GUIDE.md#бекап)); окрему копію перевіряє `node scripts/verify-backup.mjs --path users.db`.
 
-**Копія на ПК оператора без ключів хмари.** `npm run backup:pull` на вашому ПК по SSH забирає найновішу погодинну копію з VPS у `backups/offsite/`, перевіряє її (`integrity_check`, таблиці) і лишає 14 останніх (`BACKUP_PULL_HOST`, `BACKUP_PULL_REMOTE`, `BACKUP_PULL_DEST`, `BACKUP_PULL_KEEP`). Потрібен вхід по SSH-ключу (`ssh -o BatchMode=yes user@<vps-host> true` має проходити). Щоденний запуск у Планувальнику завдань Windows: `schtasks /Create /SC DAILY /ST 21:00 /TN "SeriesLab-Offsite-Pull" /TR "cmd /c cd /d C:\Gremlins\series-studio && npm run backup:pull >> backups\offsite.log 2>&1"`.
+**Копія на ПК оператора без ключів хмари.** `npm run backup:pull` на вашому ПК по SSH забирає найновішу погодинну копію з VPS у `backups/offsite/`, перевіряє її (`integrity_check`, таблиці) і лишає 14 останніх (`BACKUP_PULL_HOST`, `BACKUP_PULL_REMOTE`, `BACKUP_PULL_DEST`, `BACKUP_PULL_KEEP`). Потрібен вхід по SSH-ключу (`ssh -o BatchMode=yes user@<vps-host> true` має проходити). Щоденний запуск у Планувальнику завдань Windows: `schtasks /Create /SC DAILY /ST 21:00 /TN "SeriesLab-Offsite-Pull" /TR "cmd /c cd /d C:\Projects\Gremlins\series-studio && npm run backup:pull >> backups\offsite.log 2>&1"`.
 
 Копії лежать на тому ж диску, що й жива база. Вивантаження назовні вмикає одноразовий скрипт (на сервері, від root):
 
@@ -80,7 +80,7 @@ LAB_ENV_FILE=./.env SERIES_ALLOWED_WALLETS=0x…,So1… bash deploy/series-lab/u
 2. збирає образ `series-lab:<коміт>`;
 3. створює **власну порожню** теку даних `data-next` (леджер Lab створює сам при першому запуску; жодного копіювання чужих даних);
 4. будує `.env.series-lab` із **власного** `lab.env` + перевизначення для staging: без прийому оплат (`SOLANA_PAY_RECIPIENT` порожній), без Telegram, без сейфу, SIWE-домен `lab.w3ir.io`, **вхід лише для `ADMIN_WALLETS`** (або `SERIES_ALLOWED_WALLETS=…`), межа витрат $5/день. Якщо `lab.env` немає, скрипт створює його з `.env.example` і зупиняється, щоб ви заповнили секрети;
-5. запускає контейнер `serieslab` (ліміт пам'яті 512 МБ; перевірка здоров'я — `node`, не `wget`);
+5. запускає контейнер `serieslab` (ліміт пам'яті 1024 МБ; перевірка здоров'я — `node`, не `wget`);
 6. додає блок `lab.w3ir.io` у reverse-proxy (`Caddyfile.staging`), перевіряє конфіг і перезавантажує Caddy; якщо перевірка не пройшла — повертає попередній Caddyfile. `SKIP_CADDY=1` лише друкує блок;
 7. ставить власний бекап (cron);
 8. перевіряє `next` через proxy (і, за бажанням, `SMOKE_OTHER=host/path` для іншого сайту за тим самим proxy).

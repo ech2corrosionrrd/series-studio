@@ -5,6 +5,7 @@
  *
  * `handlePlatform(req, res, url)` returns true when it answered the request.
  */
+import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { openDb } from "../src/platform/db.mjs";
 import { PACKAGES, completeWalletSignIn, getBalance, normalizeWallet, recordReferral, resolveReferrer, welcomeOffer } from "../src/platform/billing.mjs";
@@ -51,6 +52,14 @@ class HttpError extends Error {
   }
 }
 
+const safeDecode = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    throw new HttpError(400, "Invalid URL encoding");
+  }
+};
+
 function send(res, status, body, type = "application/json", headers = {}) {
   const data = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   res.writeHead(status, { "Content-Type": type, ...headers });
@@ -95,17 +104,23 @@ export function sessionWallet(req) {
 }
 
 /** Secure cookies on a public host. Loopback is plain http, so the session cookie stays usable there. */
-function secureCookies() {
+export function secureCookies() {
   if (process.env.AUTH_COOKIE_INSECURE === "1") return false;
   if (process.env.AUTH_COOKIE_INSECURE === "0") return true;
   const h = String(process.env.HOST || "127.0.0.1").toLowerCase();
   return !(h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]");
 }
 
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ""), "utf8");
+  const bb = Buffer.from(String(b || ""), "utf8");
+  return ba.length > 0 && ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
 function requireKey(req, header, expected, missingStatus = 503, missingDetail = "generator not configured") {
   if (!expected) throw new HttpError(missingStatus, missingDetail);
   const got = String(req.headers[header] || "").trim();
-  if (!got || got.length !== expected.length || !Buffer.from(got).equals(Buffer.from(expected))) {
+  if (!safeEqual(got, expected)) {
     throw new HttpError(401, `invalid or missing ${header.replace(/(^|-)([a-z])/g, (_, d, c) => d + c.toUpperCase())}`);
   }
 }
@@ -123,12 +138,11 @@ function requireTmaAuth(req) {
   const tmaKey = process.env.TMA_API_KEY || process.env.GREMLIN_API_KEY || "";
   const tma = String(req.headers["x-tma-key"] || "").trim();
   const b2b = String(req.headers["x-w3ir-b2b-key"] || "").trim();
-  if (tmaKey && tma && tma.length === tmaKey.length && Buffer.from(tma).equals(Buffer.from(tmaKey))) return;
+  if (tmaKey && tma && safeEqual(tma, tmaKey)) return { kind: "tma", key: null };
   if (b2b) {
-    requireB2bClient(req);
-    return;
+    const { key } = requireB2bClient(req);
+    return { kind: "b2b", key };
   }
-  if (!tmaKey && !b2b) return; // dev fallback
   throw new HttpError(401, "Invalid or missing X-TMA-Key or X-W3IR-B2B-Key");
 }
 
@@ -206,14 +220,14 @@ Preferred-Languages: uk, en
     }
     let m = /^\/c\/([^/]+)$/.exec(path);
     if (m) {
-      const page = renderCollectionHtml(decodeURIComponent(m[1]));
+      const page = renderCollectionHtml(safeDecode(m[1]));
       if (!page) throw new HttpError(404, "collection not found");
       send(res, 200, page, "text/html; charset=utf-8");
       return true;
     }
     m = /^\/c\/([^/]+)\/img\/([^/]+)$/.exec(path);
     if (m) {
-      const file = collectionImagePath(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+      const file = collectionImagePath(safeDecode(m[1]), safeDecode(m[2]));
       if (!file) throw new HttpError(404, "image not found");
       send(res, 200, readFileSync(file), mediaType(file));
       return true;
@@ -421,7 +435,7 @@ Preferred-Languages: uk, en
   }
 
   if (path === "/api/v1/generate/tma" && method === "POST") {
-    requireTmaAuth(req);
+    const auth = requireTmaAuth(req);
     rateLimit(req, "tma_generate", LIMITS.tma());
     const body = parseTmaBody(await readJson(req, 16 * 1024 * 1024));
     const safety = await checkPromptSafety(body.prompt);
@@ -437,6 +451,9 @@ Preferred-Languages: uk, en
     let reference = null;
     if (body.reference_image) {
       try { reference = decodeReferenceImage(body.reference_image, body.strength ?? DEFAULT_STRENGTH); } catch (e) { throw new HttpError(400, e.message); }
+    }
+    if (auth.kind === "b2b" && !recordB2bUsage(auth.key, body.count)) {
+      throw new HttpError(402, "B2B API key quota exceeded");
     }
     const prompt = enhanceTmaPrompt(body.prompt, style);
     const fluxModel = engine === ENGINE_FLUX ? platformFluxModel({ reference: Boolean(reference) }) : null;
@@ -492,27 +509,46 @@ export async function handlePlatform(req, res, url) {
 
 /** Background loops (Solana payment check, holder sync, fulfillment retry). */
 export function startPlatformBackground({ log = console } = {}) {
-  const timers = [];
-  const every = (seconds, fn, delay = 0) => {
+  const activeTimers = new Map();
+  let stopped = false;
+  const every = (key, seconds, fn, delay = 0) => {
     if (!(seconds > 0)) return;
-    const run = () => fn().catch((e) => log.error?.(`[platform] ${e.message}`));
-    timers.push(setTimeout(function tick() { run(); timers.push(setTimeout(tick, seconds * 1000)); }, delay * 1000));
+    const schedule = (ms) => {
+      if (stopped) return;
+      const t = setTimeout(async () => {
+        activeTimers.delete(key);
+        if (stopped) return;
+        try {
+          await fn();
+        } catch (e) {
+          log.error?.(`[platform] ${e.message}`);
+        }
+        schedule(seconds * 1000);
+      }, ms);
+      t.unref?.();
+      activeTimers.set(key, t);
+    };
+    schedule(delay * 1000);
   };
   if (solPayEnabled()) {
-    every(envInt("SOLANA_PAY_RECONCILE_INTERVAL_SECONDS", 45), async () => {
+    every("solpay", envInt("SOLANA_PAY_RECONCILE_INTERVAL_SECONDS", 45), async () => {
       const r = await checkSolOrders({ notify: notifyOperator });
       for (const c of r.credited) log.log?.(`Solana pay: order ${c.id} +${c.credits} credits (${c.signature.slice(0, 12)}…)`);
       if (r.error) log.warn?.(`Solana pay: ${r.error}`);
     }, 5);
   }
-  every(envInt("HOLDER_SYNC_INTERVAL_SECONDS", 120), async () => {
+  every("holders", envInt("HOLDER_SYNC_INTERVAL_SECONDS", 120), async () => {
     const r = await syncGenesisMints();
     if (!r.success) log.warn?.(`Holder sync: ${r.error}`);
   }, 10);
   // Drop #2 vault: idle until VAULT_WALLET_ADDRESS is set (no Helio trigger anymore).
   if (vaultConfigured()) {
-    every(envInt("FULFILLMENT_RECONCILE_INTERVAL_SECONDS", 300), () => reconcileFulfillments({ log }), 20);
+    every("vault", envInt("FULFILLMENT_RECONCILE_INTERVAL_SECONDS", 300), () => reconcileFulfillments({ log }), 20);
   }
   openDb(); // create/migrate the schema at startup, not on the first request
-  return () => timers.forEach(clearTimeout);
+  return () => {
+    stopped = true;
+    for (const t of activeTimers.values()) clearTimeout(t);
+    activeTimers.clear();
+  };
 }

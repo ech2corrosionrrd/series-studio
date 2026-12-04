@@ -108,8 +108,13 @@ export function validateRelease(cfg = {}) {
     errors.push(e.message);
   }
   if (cfg.reveal != null && cfg.reveal !== false) {
-    if (typeof cfg.reveal !== "object" || !cfg.reveal.enabled) errors.push('reveal must be { "enabled": true, "name", "uri", "hash" } or null');
-    else {
+    const isDirectHiddenSettings =
+      typeof cfg.reveal === "object" &&
+      cfg.reveal.enabled !== false &&
+      (cfg.reveal.enabled === true || (Boolean(cfg.reveal.uri) && Boolean(cfg.reveal.hash)));
+    if (!isDirectHiddenSettings) {
+      errors.push('reveal must be { "enabled": true, "name", "uri", "hash" } or null');
+    } else {
       if (!String(cfg.reveal.hash || "").trim()) errors.push("reveal.hash is required when reveal is enabled");
       else if (!/^[0-9a-fA-F]{64}$/.test(String(cfg.reveal.hash))) errors.push("reveal.hash must be 64 hex characters");
       if (!String(cfg.reveal.uri || "").trim()) errors.push("reveal.uri is required when reveal is enabled");

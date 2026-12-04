@@ -36,6 +36,7 @@ const registryPath = (paths) => join(paths.workspace, "projects.json");
  * by this process refreshes the entry, so a changed file is never served stale.
  */
 const fileCache = new Map(); // path → { sig, value }
+const MAX_FILE_CACHE = 2000;
 /** How many times a cached file was really parsed (tests use it to prove that an unchanged file is not read again). */
 export const fileCacheStats = { parses: 0 };
 const fileSig = (p) => {
@@ -46,6 +47,12 @@ const fileSig = (p) => {
     return null;
   }
 };
+const setBoundedFileCache = (p, sig, value) => {
+  if (fileCache.size >= MAX_FILE_CACHE && !fileCache.has(p)) {
+    fileCache.delete(fileCache.keys().next().value);
+  }
+  fileCache.set(p, { sig, value: structuredClone(value) });
+};
 function readJsonCached(p) {
   const sig = fileSig(p);
   if (!sig) {
@@ -53,7 +60,7 @@ function readJsonCached(p) {
     return undefined; // no file
   }
   const hit = fileCache.get(p);
-  if (hit?.sig === sig) return hit.value;
+  if (hit?.sig === sig) return structuredClone(hit.value);
   let value;
   fileCacheStats.parses += 1;
   try {
@@ -62,12 +69,12 @@ function readJsonCached(p) {
     fileCache.delete(p);
     return null; // unreadable or corrupt
   }
-  fileCache.set(p, { sig, value });
-  return value;
+  setBoundedFileCache(p, sig, value);
+  return structuredClone(value);
 }
 const rememberJson = (p, value) => {
   const sig = fileSig(p);
-  if (sig) fileCache.set(p, { sig, value });
+  if (sig) setBoundedFileCache(p, sig, value);
 };
 /** For tests and tools that edit the files behind the server's back. */
 export const forgetProjectFiles = () => fileCache.clear();

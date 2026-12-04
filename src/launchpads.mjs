@@ -121,9 +121,13 @@ export function formatForLaunchpad(recipe, profileKey = "opensea", opts = {}, tr
   }
   const isZeroIndex = Boolean(opts.zeroIndexed || opts.zeroIndex);
   const edNum = Number(recipe.edition ?? 1);
-  const displayEd = displayEdition(edNum, { zeroIndexed: isZeroIndex, genesis: Boolean(opts.genesis) });
+  const displayEd =
+    Number.isInteger(opts.displayEditionOverride) && opts.displayEditionOverride >= 0
+      ? opts.displayEditionOverride
+      : displayEdition(edNum, { zeroIndexed: isZeroIndex, genesis: Boolean(opts.genesis) });
 
-  const image = buildImageUri(displayEd, opts.imageUriPrefix || opts.imagePrefix || "");
+  const imageExt = opts.imageExt || ".png";
+  const image = buildImageUri(displayEd, opts.imageUriPrefix || opts.imagePrefix || "", imageExt);
   const namePrefix = opts.namePrefix || profile.defaultNamePrefix;
   const symbol = opts.symbol || profile.defaultSymbol;
   const description = opts.description || "";
@@ -272,7 +276,13 @@ export function exportManifestCsv(recipes = [], traitItems = [], opts = {}) {
     const edNum = Number(r.edition ?? 1);
     const displayEd = displayEdition(edNum, { zeroIndexed: isZeroIndex, genesis: Boolean(opts.genesis) });
     const name = `${namePrefix}${displayEd}`;
-    const image = buildImageUri(displayEd, uriPrefix);
+    const extMap = opts.imageExtByEdition;
+    const rawExt =
+      (extMap instanceof Map ? extMap.get(edNum) ?? extMap.get(String(edNum)) : extMap?.[edNum] ?? extMap?.[String(edNum)]) ||
+      opts.imageExt ||
+      ".png";
+    const imageExt = String(rawExt).startsWith(".") ? String(rawExt) : `.${rawExt}`;
+    const image = buildImageUri(displayEd, uriPrefix, imageExt);
 
     let animationUrl = "";
     if (r.animation_url || r.animationUrl) {

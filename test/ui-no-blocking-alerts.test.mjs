@@ -9,9 +9,12 @@ import { readFileSync } from "node:fs";
 const ui = readUiSource();
 const server = ["index.mjs", "routes/recipes.mjs"].map((f) => readFileSync(new URL(`../server/${f}`, import.meta.url), "utf8")).join("\n");
 
-test("no error is shown through a blocking alert()", () => {
+test("no native blocking alert(), prompt(), or confirm() dialogs in Studio UI", () => {
   assert.ok(!/alert\(e\.message\)/.test(ui), "alert(e.message) is back");
   assert.match(ui, /showToast\(e\.message\)/);
+  const stripped = ui.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const hits = [...stripped.matchAll(/(?:window\.)?\b(alert|prompt|confirm)\s*\(/g)].map((m) => m[0]);
+  assert.deepEqual(hits, [], `blocking browser dialogs found: ${hits.join(", ")}`);
 });
 
 test("building an impossible preset answers 400 with the reason, not 500", () => {

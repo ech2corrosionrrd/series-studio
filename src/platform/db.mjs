@@ -86,6 +86,12 @@ const SCHEMA = [
      credits INTEGER NOT NULL,
      granted_at TEXT NOT NULL,
      PRIMARY KEY (wallet_address, period))`,
+  `CREATE TABLE IF NOT EXISTS holder_mint_grants (
+     mint_address TEXT NOT NULL,
+     period TEXT NOT NULL,
+     wallet_address TEXT NOT NULL,
+     granted_at TEXT NOT NULL,
+     PRIMARY KEY (mint_address, period))`,
   `CREATE TABLE IF NOT EXISTS sol_orders (
      id TEXT PRIMARY KEY,
      wallet_address TEXT NOT NULL,
@@ -98,6 +104,9 @@ const SCHEMA = [
      created_at TEXT NOT NULL,
      paid_at TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_sol_orders_open ON sol_orders (status, amount_micro)`,
+  `CREATE INDEX IF NOT EXISTS idx_transactions_wallet_kind_at ON transactions (wallet_address, kind, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_funnel_wallet_event_at ON funnel_events (wallet_address, event, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_payments_wallet_at ON payments (wallet_address, created_at)`,
   `CREATE TABLE IF NOT EXISTS b2b_keys (
      api_key TEXT PRIMARY KEY,
      client_name TEXT NOT NULL,
@@ -159,16 +168,38 @@ export function closeAll() {
   cache.clear();
 }
 
-/** Runs `fn(db)` inside BEGIN IMMEDIATE … COMMIT (rollback on throw). */
+const txDepth = new WeakMap();
+
+/** Runs `fn(db)` inside BEGIN IMMEDIATE … COMMIT (nested calls use SAVEPOINT; rollback on throw). */
 export function tx(db, fn) {
-  db.exec("BEGIN IMMEDIATE");
+  const depth = txDepth.get(db) || 0;
+  if (depth === 0) {
+    db.exec("BEGIN IMMEDIATE");
+    txDepth.set(db, 1);
+    try {
+      const out = fn(db);
+      db.exec("COMMIT");
+      return out;
+    } catch (e) {
+      try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
+      throw e;
+    } finally {
+      txDepth.set(db, 0);
+    }
+  }
+  const sp = `sp_${depth}`;
+  db.exec(`SAVEPOINT ${sp}`);
+  txDepth.set(db, depth + 1);
   try {
     const out = fn(db);
-    db.exec("COMMIT");
+    db.exec(`RELEASE SAVEPOINT ${sp}`);
     return out;
   } catch (e) {
-    try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
+    try { db.exec(`ROLLBACK TO SAVEPOINT ${sp}`); } catch { /* ignore */ }
+    try { db.exec(`RELEASE SAVEPOINT ${sp}`); } catch { /* ignore */ }
     throw e;
+  } finally {
+    txDepth.set(db, depth);
   }
 }
 

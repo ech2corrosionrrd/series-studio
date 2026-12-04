@@ -33,7 +33,7 @@
     "items": [
       {
         "key": "hair",
-        "type": "string",
+        "type": "Hair",
         "options": [
           { "value": "Buzz Cut", "weight": 5, "prompt": "buzz cut haircut" },
           { "value": "Twin Buns", "weight": 3, "prompt": "neon twin buns hairstyle" }

@@ -9,14 +9,23 @@ import { startLayersJob } from "../../src/layers-job.mjs";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { frameOffsetFor, readFrameOffsets, writeFrameOffset } from "../../src/frame-offsets.mjs";
 import { isInsideDir } from "../../src/fs-safe.mjs";
+import { ensurePng } from "../../src/png-normalize.mjs";
+import { quoteStage } from "../../src/platform/stage-pricing.mjs";
 import { attachStopOnDisconnect, readBody, send as sendResponse, writeSse } from "../http.mjs";
 
 /** Projects that have a bulk compose running, and how many run at all: a thousand frames is minutes of one CPU core. */
 const composing = new Set();
 const MAX_COMPOSE_JOBS = 2;
 
+function parseComposeLimit(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) return NaN;
+  return n;
+}
+
 export async function handleLayerRoutes(ctx) {
-  const { req, res, url, pathname, P, assertCanPayStage, chargeStage, assertWalletDisk, forgetDiskUsage, baseStatus, loadPresetByFile, loadSeriesContext, readRawBody, rejectSecrets, safeSetName, toTrash } = ctx;
+  const { req, res, url, pathname, P, assertCanPayStage, chargeStage, refundStage, assertWalletDisk, forgetDiskUsage, baseStatus, loadPresetByFile, loadSeriesContext, readRawBody, rejectSecrets, safeSetName, toTrash } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -37,21 +46,26 @@ export async function handleLayerRoutes(ctx) {
   };
 
   async function runBulkCompose(kind, args, total, finish, frameBytes = 0) {
+    if (!Number.isInteger(total) || total < 0) {
+      return send(res, 400, { error: "limit must be a positive integer", code: "bad_limit" });
+    }
     // every frame is about as large as the picture it is drawn on: refuse now, with numbers, instead of failing half way
     try {
       assertWalletDisk(total * frameBytes);
     } catch (e) {
       return send(res, e.status || 413, { error: String(e.message || e), code: e.extra?.code || "disk_quota", ...(e.extra || {}) });
     }
-    // the price is by the frame: the wallet must be able to pay for all of them now, the charge follows for what was really composed
-    try {
-      assertCanPayStage("compose", { count: total });
-    } catch (e) {
-      return send(res, e.status || 402, { error: String(e.message || e), code: e.extra?.code || "credits", ...(e.extra || {}) });
-    }
     const key = P().root;
     if (composing.has(key)) return send(res, 409, { error: "A compose of this project is already running.", code: "compose_busy" });
     if (composing.size >= MAX_COMPOSE_JOBS) return send(res, 503, { error: "The server is composing other series now; try again in a minute.", code: "compose_capacity" });
+    // Reserve upfront before starting the worker so concurrent requests cannot double-spend the balance;
+    // unused credits (from resume, stop, or failure) are refunded once the worker settles.
+    let paid;
+    try {
+      paid = chargeStage("compose", { count: total });
+    } catch (e) {
+      return send(res, e.status || 402, { error: String(e.message || e), code: e.extra?.code || "credits", ...(e.extra || {}) });
+    }
     composing.add(key);
     const stream = String(req.headers.accept || "").includes("text/event-stream");
     const stop = new AbortController();
@@ -68,15 +82,11 @@ export async function handleLayerRoutes(ctx) {
       const report = await job.promise;
       forgetDiskUsage?.(); // the worker wrote these: the next quota check walks the folder again
       // frames kept from an earlier run (resume) are not charged, and neither is a run that composed nothing
-      let charged = 0;
       const composed = Math.max(0, (report.count || 0) - (report.resumed || 0));
-      if (composed > 0) {
-        try {
-          charged = chargeStage("compose", { count: composed }).charge?.amount || 0;
-        } catch (e) {
-          console.error(`[credits] compose charge failed: ${e.message}`);
-        }
-      }
+      const reserved = paid?.charge?.amount || 0;
+      const actualCredits = reserved > 0 ? Math.min(reserved, quoteStage("compose", { count: composed }).credits) : 0;
+      if (reserved > actualCredits) refundStage?.(paid, reserved - actualCredits);
+      const charged = actualCredits;
       const payload = { ...finish(report), ...(charged ? { charged } : {}) };
       if (stream) {
         writeSse(res, { type: "done", ...payload });
@@ -85,6 +95,7 @@ export async function handleLayerRoutes(ctx) {
         send(res, 200, payload);
       }
     } catch (e) {
+      refundStage?.(paid);
       const message = String(e.message || e);
       if (stream) {
         writeSse(res, { type: "error", error: message, code: "compose" });
@@ -215,7 +226,11 @@ export async function handleLayerRoutes(ctx) {
 
   if (pathname === "/api/compose" && req.method === "POST") {
     const body = await readBody(req);
-    if (rejectSecrets(res, body)) return;
+    if (rejectSecrets(res, body)) return true;
+    const parsedLimit = parseComposeLimit(body.limit);
+    if (Number.isNaN(parsedLimit)) {
+      return send(res, 400, { error: "limit must be a positive integer", code: "bad_limit" });
+    }
     let loaded;
     try {
       loaded = loadSeriesContext(body.archive || body.file);
@@ -232,7 +247,7 @@ export async function handleLayerRoutes(ctx) {
       return send(res, 400, { error: "layers directory must stay inside the project" });
     }
     if (!existsSync(layerDir)) {
-      return send(res, 400, { error: `layers directory not found: ${layerDir}` });
+      return send(res, 400, { error: "layers directory not found" });
     }
     // Перегляд одного кадру: складаємо одне видання в пам'яті, нічого не пишемо на диск.
     const previewing = body.preview !== undefined && body.preview !== null && body.preview !== "";
@@ -258,7 +273,10 @@ export async function handleLayerRoutes(ctx) {
       if (items.some((i) => i.layerAlign === true)) {
         const alignName = body.base ? basename(String(body.base)) : baseStatus().file;
         const alignPath = alignName ? join(P().input, alignName) : "";
-        if (alignPath && existsSync(alignPath)) alignRef = readFileSync(alignPath);
+        if (alignPath && existsSync(alignPath)) {
+          const norm = await ensurePng(readFileSync(alignPath));
+          alignRef = norm.buffer;
+        }
       }
       if (previewing) {
         const frameFile = join(setDir, `${Number(body.preview)}.png`);
@@ -285,10 +303,11 @@ export async function handleLayerRoutes(ctx) {
         }
       }
       const recipeCount = loaded.archive?.recipes?.length || 0;
+      const effectiveTotal = parsedLimit ? Math.min(parsedLimit, recipeCount) : recipeCount;
       return runBulkCompose(
         "overlay",
-        { archive: loaded.archive, items, setDir, layerDir, outDir: join(P().out, outName), only, limit: body.limit, alignRef, resume: body.resume !== false },
-        body.limit ? Math.min(Number(body.limit), recipeCount) : recipeCount,
+        { archive: loaded.archive, items, setDir, layerDir, outDir: join(P().out, outName), only, limit: parsedLimit ?? undefined, alignRef, resume: body.resume !== false },
+        effectiveTotal,
         (report) => ({
           ok: true,
           mode: "overlay",
@@ -314,9 +333,13 @@ export async function handleLayerRoutes(ctx) {
     if (!existsSync(basePath)) {
       return send(res, 400, { error: `base image not found: input/${baseName}` });
     }
+    // Base uploads allow JPEG/WebP; normalize to PNG before passing to decodePngRgba.
+    const baseRaw = readFileSync(basePath);
+    const baseNorm = await ensurePng(baseRaw);
+    const basePng = baseNorm.buffer;
     if (previewing) {
       try {
-        const frame = previewEdition({ archive: loaded.archive, items, edition: body.preview, basePng: readFileSync(basePath), layerDir });
+        const frame = previewEdition({ archive: loaded.archive, items, edition: body.preview, basePng, layerDir });
         return send(res, 200, {
           ok: true,
           mode: "preview",
@@ -333,10 +356,11 @@ export async function handleLayerRoutes(ctx) {
     }
     const outDir = join(P().out, "layers");
     const recipeCount = loaded.archive?.recipes?.length || 0;
+    const effectiveTotal = parsedLimit ? Math.min(parsedLimit, recipeCount) : recipeCount;
     return runBulkCompose(
       "compose",
-      { archive: loaded.archive, items, basePng: readFileSync(basePath), layerDir, outDir, limit: body.limit, resume: body.resume !== false },
-      body.limit ? Math.min(Number(body.limit), recipeCount) : recipeCount,
+      { archive: loaded.archive, items, basePng, layerDir, outDir, limit: parsedLimit ?? undefined, resume: body.resume !== false },
+      effectiveTotal,
       (report) => ({ ok: true, count: report.count, ...(report.resumed ? { resumed: report.resumed } : {}), ...(report.stopped ? { stopped: true, total: report.total } : {}), dir: "out/layers", editions: report.editions }),
       statSync(basePath).size,
     );

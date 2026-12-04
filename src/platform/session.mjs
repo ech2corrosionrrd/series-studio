@@ -50,15 +50,30 @@ export function verifySessionToken(token, { secret, now } = {}) {
   return typeof payload.addr === "string" && payload.addr ? payload.addr : null;
 }
 
-/** In-memory one-time nonce store (single process). */
+/** In-memory one-time nonce store (single process, bounded LRU). */
+export const MAX_NONCES = 10_000;
+const NONCE_PRUNE_EVERY = 256;
+
 export class NonceStore {
-  constructor(ttl = NONCE_TTL_SECONDS) {
+  constructor(ttl = NONCE_TTL_SECONDS, maxSize = MAX_NONCES) {
     this.ttl = ttl;
+    this.maxSize = maxSize;
     this.data = new Map();
+    this._ops = 0;
   }
 
   issue(nonce, address, message, now = Date.now() / 1000) {
-    this.prune(now);
+    this._ops += 1;
+    if (this._ops >= NONCE_PRUNE_EVERY || this.data.size >= this.maxSize) {
+      this.prune(now);
+      this._ops = 0;
+    }
+    if (this.data.has(nonce)) {
+      this.data.delete(nonce);
+    } else if (this.data.size >= this.maxSize) {
+      const oldest = this.data.keys().next().value;
+      if (oldest !== undefined) this.data.delete(oldest);
+    }
     this.data.set(nonce, { address: normalizeAddr(address), message, expiry: now + this.ttl });
     return nonce;
   }

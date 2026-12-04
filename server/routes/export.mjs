@@ -1,6 +1,7 @@
 // export: moved out of server/index.mjs without a change in behaviour (docs/QUALITY-REVIEW.md, step 2 of the split plan).
 // `handleExportRoutes` answers true when it handled the request, otherwise the caller carries on with its own routes.
 // What lives inside the studio process (the current project's folders, the wallet, the stage charges) arrives in `ctx`.
+import { withGenesis } from "../../src/genesis.mjs";
 import { LAUNCHPAD_PROFILES, buildBundleZip, calculateCollectionProvenance, duplicateImages, duplicates, exportDatasetZip, exportManifestCsv, generateMetadataPreview, generateShowcaseHtml, verifyProvenance } from "../../src/index.mjs";
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -19,7 +20,7 @@ const setImageBytes = (dir) => {
 };
 
 export async function handleExportRoutes(ctx) {
-  const { req, res, url, pathname, P, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel } = ctx;
+  const { req, res, url, pathname, P, assertCanPayStage, assertWalletDisk, bundlesDir, chargeStage, listArchives, loadArchiveFile, loadPresetFileSafe, loadPresetForArchive, loadSeriesContext, noteDiskWrite, readMarks, rejectSecrets, releaseArchive, resolveLocale, safeSetName, trackFunnel } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -52,9 +53,11 @@ export async function handleExportRoutes(ctx) {
     const namePrefix = url.searchParams.get("namePrefix") || `${archive.presetId || "Series"} #`;
     const description = url.searchParams.get("description") || `${preset?.name || archive.presetId || "Series"} — Series Lab export`;
 
-    const csv = exportManifestCsv(archive.recipes, traitItems, {
+    const relArchive = withGenesis(archive, preset);
+    const csv = exportManifestCsv(relArchive.recipes, traitItems, {
       profile,
       zeroIndexed,
+      genesis: Boolean(relArchive.genesis),
       imageUriPrefix,
       animationUriPrefix,
       namePrefix,
@@ -183,6 +186,7 @@ export async function handleExportRoutes(ctx) {
       authorship: body.authorship && typeof body.authorship === "object" ? body.authorship : null,
     };
     try {
+      assertCanPayStage("archive", { zip: true, storage: false });
       const result = await buildBundleZip({
         archive: releaseArchive(archive, preset, setDir),
         preset,
@@ -199,6 +203,7 @@ export async function handleExportRoutes(ctx) {
         try { unlinkSync(join(bundlesDir(), result.file)); } catch { /* already gone */ }
         throw e;
       }
+      try { noteDiskWrite(statSync(join(bundlesDir(), result.file)).size); } catch { /* best-effort */ }
       return send(res, 200, {
         ok: true,
         ready: result.ready === true,
@@ -239,7 +244,7 @@ export async function handleExportRoutes(ctx) {
 
   if (pathname === "/api/preflight" && req.method === "POST") {
     const body = await readBody(req);
-    if (rejectSecrets(res, body)) return;
+    if (rejectSecrets(res, body)) return true;
     const archiveName = body.archive || body.file;
     const profileKey = body.profile || (body.format === "metaplex" ? "magiceden" : body.format === "ordinals" ? "ordinalsbot" : "opensea");
     const profile = LAUNCHPAD_PROFILES[profileKey] || LAUNCHPAD_PROFILES.opensea;
@@ -303,10 +308,16 @@ export async function handleExportRoutes(ctx) {
       return send(res, 404, { error: `set directory not found: ${setName}` });
     }
     const files = readdirSync(setDir);
-    const images = [];
+    let images = [];
     for (const f of files) {
       const m = f.match(/^(\d+)\.(png|jpe?g|webp)$/i);
       if (m) images.push({ edition: Number(m[1]), path: join(setDir, f), file: f });
+    }
+    if (url.searchParams.get("onlyKeep") === "1" || url.searchParams.get("onlyKeep") === "true") {
+      const marks = readMarks(setName);
+      const keeps = images.filter((img) => img.edition === 0 || marks[String(img.edition)] === "keep");
+      const hasAnyKeep = Object.values(marks).some((v) => v === "keep");
+      images = hasAnyKeep ? keeps : images.filter((img) => marks[String(img.edition)] !== "redo");
     }
     if (!images.length) {
       return send(res, 400, { error: `no image files found in set: ${setName}` });
@@ -337,6 +348,11 @@ export async function handleExportRoutes(ctx) {
     const format = body.format === "prose" ? "prose" : "tags";
     const onlyKeep = body.onlyKeep === undefined ? false : Boolean(body.onlyKeep);
 
+    try {
+      assertWalletDisk(setImageBytes(setDir));
+    } catch (e) {
+      return send(res, e.status || 413, { error: String(e.message || e), code: e.extra?.code || "disk_quota", ...(e.extra || {}) });
+    }
     mkdirSync(bundlesDir(), { recursive: true });
     const zipName = `dataset-${archive.presetId || "series"}-${setName}-${Date.now().toString(36)}.zip`;
     const outPath = join(bundlesDir(), zipName);
@@ -354,6 +370,7 @@ export async function handleExportRoutes(ctx) {
           outPath,
         },
       });
+      try { noteDiskWrite(statSync(outPath).size); } catch { /* best-effort */ }
       return send(res, 200, {
         ok: true,
         file: zipName,

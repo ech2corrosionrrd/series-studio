@@ -16,17 +16,24 @@ export function renderSteps() {
   const hasBase = !!state.health?.base?.exists || (state.baseFiles && state.baseFiles.length > 0);
   const hasPreset = state.presets.length > 0;
   const hasArchive = state.archives.length > 0 || state.recipes.length > 0;
+  const hasFrames = Boolean(state.lastSet) || (state.galleryImages && state.galleryImages.length > 0) || ($("v-dir")?.options?.length || 0) > 0;
+  const hasMarks = Object.keys(state.galleryMarks || {}).length > 0;
+  const hasExport = Boolean($("x-download") && !$("x-download").hidden);
+  const hasDeploy = Boolean($("d-download") && !$("d-download").hidden);
+  const hasMarket = Boolean($("m-download") && !$("m-download").hidden);
   const hasCollection =
     Boolean($("o-name")?.value?.trim() && $("o-seed")?.value?.trim() && Number($("o-size")?.value) > 0) ||
     hasPreset;
   const steps = [
-    { tab: "home", key: "home", done: hasCollection },
-    { tab: "base", key: "base", done: hasBase },
-    { tab: "ctor", key: "ctor", done: hasPreset },
-    { tab: "recipes", key: "recipes", done: hasArchive },
-    { tab: "render", key: "render", done: false },
-    { tab: "gallery", key: "gallery", done: false },
-    { tab: "export", key: "export", done: hasArchive },
+    { tab: "home", title: t("home.step.home"), desc: t("home.step.home.desc"), done: hasCollection },
+    { tab: "base", title: t("home.step.base"), desc: t("home.step.base.desc"), done: hasBase },
+    { tab: "ctor", title: t("home.step.ctor"), desc: t("home.step.ctor.desc"), done: hasPreset },
+    { tab: "recipes", title: t("home.step.recipes"), desc: t("home.step.recipes.desc"), done: hasArchive },
+    { tab: "render", title: t("home.step.render"), desc: t("home.step.render.desc"), done: hasFrames },
+    { tab: "gallery", title: t("home.step.gallery"), desc: t("home.step.gallery.desc"), done: hasMarks },
+    { tab: "export", title: t("home.step.export"), desc: t("home.step.export.desc"), done: hasExport },
+    { tab: "deploy", title: t("nav.deploy"), desc: t("path.deploy"), done: hasDeploy },
+    { tab: "market", title: t("nav.market"), desc: t("path.market"), done: hasMarket },
   ];
   let nextSet = false;
   el.innerHTML = "";
@@ -37,7 +44,7 @@ export function renderSteps() {
       li.classList.add("next");
       nextSet = true;
     }
-    li.innerHTML = `<b>${escapeHtml(t(`home.step.${s.key}`))}</b><span>${escapeHtml(t(`home.step.${s.key}.desc`))}</span>`;
+    li.innerHTML = `<b>${escapeHtml(s.title)}</b><span>${escapeHtml(s.desc)}</span>`;
     li.addEventListener("click", () => showTab(s.tab));
     el.appendChild(li);
   }
@@ -118,7 +125,7 @@ export function renderTemplates() {
     card.innerHTML = `<b>${escapeHtml(title)}</b>
       <span class="tpl-blurb">${escapeHtml(blurb)}</span>
       <span class="muted small">${escapeHtml(tpl.id)} · ${escapeHtml(t("base.tpl.size", { n: fmtNum(tpl.size) }))}</span>
-      <button type="button" class="btn small" data-id="${escapeHtml(tpl.id)}"${tipAttr("base.use")}>${t("base.use")}</button>`;
+      <button type="button" class="btn small" data-id="${escapeHtml(tpl.id)}"${tipAttr("base.use")}>${escapeHtml(t("base.use"))}</button>`;
     card.querySelector("button").addEventListener("click", () => useTemplate(tpl.id));
     grid.appendChild(card);
   }

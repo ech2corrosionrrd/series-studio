@@ -142,28 +142,85 @@ export async function createIrysUploader(privateKey, rpcUrl, network = "mainnet"
   return network === "devnet" ? builder.devnet() : builder.mainnet();
 }
 
+let irysFundChain = Promise.resolve();
+
+function withIrysFundLock(fn) {
+  const next = irysFundChain.then(fn, fn);
+  irysFundChain = next.catch(() => {});
+  return next;
+}
+
+export function parseMaxPriceSol(raw, fallback = 0.05) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error(`invalid IRYS_MAX_PRICE_SOL "${raw}": must be a positive number`);
+  }
+  return n;
+}
+
 /**
  * Price the upload, enforce the limit, and top the Irys balance up when short.
  * Shared by `uploadToIrys` (server button) and `uploadBundle` (CLI).
+ * Serialized by an in-process mutex so concurrent uploads never double-fund.
  * @returns {Promise<number>} estimated price in SOL
  */
 export async function ensureIrysFunds(irys, bytes, { fund = true, maxPriceSol, log = () => {} } = {}) {
+  if (maxPriceSol !== undefined && (!Number.isFinite(maxPriceSol) || maxPriceSol <= 0)) {
+    throw new Error(`invalid maxPriceSol "${maxPriceSol}": must be a positive number`);
+  }
+  return withIrysFundLock(async () => {
+    await irys.ready?.();
+    const price = Number(irys.utils.fromAtomic(await irys.getPrice(bytes)));
+    log(`estimated cost: ${price.toFixed(6)} SOL`);
+    if (maxPriceSol !== undefined && price > maxPriceSol) {
+      throw new Error(`estimated cost ${price.toFixed(6)} SOL is above the limit ${maxPriceSol} SOL; nothing was uploaded`);
+    }
+    const balance = Number(irys.utils.fromAtomic(await irys.getLoadedBalance()));
+    if (balance < price) {
+      if (!fund) throw new Error(`Irys balance ${balance.toFixed(6)} SOL is below the estimate ${price.toFixed(6)} SOL`);
+      const topUp = (price - balance) * 1.05;
+      log(`funding Irys with ${topUp.toFixed(6)} SOL`);
+      // Irys accepts whole atomic units only; round up so the top-up never falls short.
+      const atomic = irys.utils.toAtomic(topUp);
+      await irys.fund(typeof atomic.integerValue === "function" ? atomic.integerValue(2) : Math.ceil(atomic));
+    }
+    return price;
+  });
+}
+
+/**
+ * Estimate byte size and SOL cost of uploading a set folder to Irys (mainnet),
+ * enforcing `maxPriceSol` and RPC cluster match before any funds move.
+ */
+export async function estimateIrysUpload({
+  dir,
+  irysPrivateKey,
+  rpcUrl = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
+  createUploader = createIrysUploader,
+  maxPriceSol,
+}) {
+  if (!dir || !existsSync(dir)) {
+    throw new Error(`Directory not found: ${dir}`);
+  }
+  const files = listSetImages(dir);
+  if (!files.length) {
+    throw new Error(`No image files found to upload in: ${dir}`);
+  }
+  const privateKey = irysPrivateKey || process.env.IRYS_PRIVATE_KEY;
+  if (!privateKey || !String(privateKey).trim()) {
+    throw new Error("Irys credentials missing (IRYS_PRIVATE_KEY required in .env)");
+  }
+  const limitSol = maxPriceSol !== undefined ? parseMaxPriceSol(maxPriceSol) : parseMaxPriceSol(process.env.IRYS_MAX_PRICE_SOL, 0.05);
+  assertRpcMatchesNetwork(rpcUrl, "mainnet");
+  const irys = await createUploader(String(privateKey).trim(), rpcUrl);
   await irys.ready?.();
-  const price = Number(irys.utils.fromAtomic(await irys.getPrice(bytes)));
-  log(`estimated cost: ${price.toFixed(6)} SOL`);
-  if (maxPriceSol !== undefined && Number.isFinite(maxPriceSol) && price > maxPriceSol) {
-    throw new Error(`estimated cost ${price.toFixed(6)} SOL is above the limit ${maxPriceSol} SOL; nothing was uploaded`);
+  const bytes = files.reduce((s, f) => s + statSync(join(dir, f)).size, 0);
+  const priceSol = Number(irys.utils.fromAtomic(await irys.getPrice(bytes)));
+  if (priceSol > limitSol) {
+    throw new Error(`estimated cost ${priceSol.toFixed(6)} SOL is above the limit ${limitSol} SOL; nothing was uploaded`);
   }
-  const balance = Number(irys.utils.fromAtomic(await irys.getLoadedBalance()));
-  if (balance < price) {
-    if (!fund) throw new Error(`Irys balance ${balance.toFixed(6)} SOL is below the estimate ${price.toFixed(6)} SOL`);
-    const topUp = (price - balance) * 1.05;
-    log(`funding Irys with ${topUp.toFixed(6)} SOL`);
-    // Irys accepts whole atomic units only; round up so the top-up never falls short.
-    const atomic = irys.utils.toAtomic(topUp);
-    await irys.fund(typeof atomic.integerValue === "function" ? atomic.integerValue(2) : Math.ceil(atomic));
-  }
-  return price;
+  return { files, bytes, count: files.length, priceSol, maxPriceSol: limitSol, irys };
 }
 
 /**
@@ -175,14 +232,16 @@ export async function ensureIrysFunds(irys, bytes, { fund = true, maxPriceSol, l
  * @param {string} [params.rpcUrl]
  * @param {Function} [params.createUploader] - injectable `(key, rpcUrl) => Promise<uploader>` (tests)
  * @param {number} [params.maxPriceSol] - refuse above this estimate (default env IRYS_MAX_PRICE_SOL, 0.05)
- * @returns {Promise<{ ok: boolean, arweaveId: string, arweaveUri: string, gatewayUrl: string, count: number }>}
+ * @param {object} [params.uploader] - optional pre-created Irys uploader (avoids double init)
+ * @returns {Promise<{ ok: boolean, arweaveId: string, arweaveUri: string, gatewayUrl: string, count: number, priceSol: number }>}
  */
 export async function uploadToIrys({
   dir,
   irysPrivateKey,
   rpcUrl = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
   createUploader = createIrysUploader,
-  maxPriceSol = Number(process.env.IRYS_MAX_PRICE_SOL || 0.05),
+  maxPriceSol,
+  uploader = null,
 }) {
   if (!dir || !existsSync(dir)) {
     throw new Error(`Directory not found: ${dir}`);
@@ -193,14 +252,18 @@ export async function uploadToIrys({
     throw new Error(`No image files found to upload in: ${dir}`);
   }
 
-  const privateKey = irysPrivateKey || process.env.IRYS_PRIVATE_KEY;
-  if (!privateKey || !String(privateKey).trim()) {
-    throw new Error("Irys credentials missing (IRYS_PRIVATE_KEY required in .env)");
+  const limitSol = maxPriceSol !== undefined ? parseMaxPriceSol(maxPriceSol) : parseMaxPriceSol(process.env.IRYS_MAX_PRICE_SOL, 0.05);
+  let irys = uploader;
+  if (!irys) {
+    const privateKey = irysPrivateKey || process.env.IRYS_PRIVATE_KEY;
+    if (!privateKey || !String(privateKey).trim()) {
+      throw new Error("Irys credentials missing (IRYS_PRIVATE_KEY required in .env)");
+    }
+    assertRpcMatchesNetwork(rpcUrl, "mainnet");
+    irys = await createUploader(String(privateKey).trim(), rpcUrl);
   }
-
-  const irys = await createUploader(String(privateKey).trim(), rpcUrl);
   const bytes = files.reduce((s, f) => s + statSync(join(dir, f)).size, 0);
-  await ensureIrysFunds(irys, bytes, { maxPriceSol });
+  const priceSol = await ensureIrysFunds(irys, bytes, { maxPriceSol: limitSol });
   // Set folders also hold marks.json and triage.json. Price and publish only the images.
   const stage = mkdtempSync(join(tmpdir(), "series-irys-"));
   try {
@@ -216,6 +279,7 @@ export async function uploadToIrys({
       arweaveUri: `ar://${id}/`,
       gatewayUrl: `https://gateway.irys.xyz/${id}/`,
       count: files.length,
+      priceSol,
     };
   } finally {
     rmSync(stage, { recursive: true, force: true });

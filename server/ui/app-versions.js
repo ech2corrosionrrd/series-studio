@@ -196,9 +196,9 @@ function renderQuality(data) {
     const todo = QUALITY_KINDS.filter((k) => data.counts[k]).map((k) => `<li>${escapeHtml(t(`gallery.quality.todo.${k}`))}</li>`);
     parts.push(`<ul class="guide">${todo.join("")}</ul>`);
     const rows = data.weakest.map((f) => {
-      const issues = f.issues.filter((i) => i.kind !== "marked_redo").map((i) => `${kindLabel(i.kind)}${i.detail ? ` (${escapeHtml(i.detail)})` : ""}`).join(", ");
+      const issues = f.issues.filter((i) => i.kind !== "marked_redo").map((i) => `${escapeHtml(kindLabel(i.kind))}${i.detail ? ` (${escapeHtml(i.detail)})` : ""}`).join(", ");
       const sim = f.similarity != null ? ` · ${escapeHtml(t("gallery.similarity.value", { n: f.similarity }))}` : "";
-      return `<li><b>#${f.edition}</b>${sim} · ${issues}</li>`;
+      return `<li><b>#${escapeHtml(String(f.edition))}</b>${sim} · ${issues}</li>`;
     });
     parts.push(`<ul class="guide">${rows.join("")}</ul>`);
     if (data.counts.low_similarity) parts.push(`<p class="muted">${escapeHtml(t("gallery.quality.styleNote"))}</p>`);
@@ -216,7 +216,9 @@ function renderQuality(data) {
   }
   out.innerHTML = parts.join("");
   out.hidden = false;
+  const targetDir = state.galleryDir;
   $("v-quality-mark")?.addEventListener("click", async () => {
+    if (!targetDir || state.galleryDir !== targetDir) return;
     const marks = { ...state.galleryMarks };
     let kept = 0;
     let n = 0;
@@ -229,10 +231,11 @@ function renderQuality(data) {
       n++;
     }
     try {
-      const res = await api("/api/marks", { method: "POST", body: JSON.stringify({ dir: state.galleryDir, marks }) });
+      const res = await api("/api/marks", { method: "POST", body: JSON.stringify({ dir: targetDir, marks }) });
+      if (state.galleryDir !== targetDir) return;
       state.galleryMarks = res.marks || marks;
       renderGallery();
-      scheduleWorkspaceSave({ lastSet: state.galleryDir });
+      scheduleWorkspaceSave({ lastSet: targetDir });
       const note = $("v-quality-marked");
       if (note) note.textContent = t("gallery.quality.marked", { n, kept });
     } catch (e) {
@@ -550,6 +553,7 @@ export function setupGallery() {
   $("v-quick-redo")?.addEventListener("click", async () => {
     const btn = $("v-quick-redo");
     const status = $("v-redo-status");
+    const targetDir = state.galleryDir || "";
     const marks = state.galleryMarks || {};
     const eds = Object.entries(marks)
       .filter(([, v]) => v === "redo")
@@ -559,22 +563,47 @@ export function setupGallery() {
       if (status) status.textContent = t("gallery.redo.none");
       return;
     }
+    const buildPayload = (ackLicense = false) => ({
+      mode: "only",
+      only: eds.join(","),
+      engine: $("g-engine")?.value || $("o-engine")?.value || "kontext",
+      strength: Number($("g-strength")?.value || $("o-strength")?.value || 0.45),
+      force: true,
+      file: state.archiveFile || $("x-file")?.value,
+      ...(targetDir ? { setDir: targetDir } : {}),
+      ...(ackLicense ? { ackLicense: true } : {}),
+    });
+    const preArmed = btn?.dataset?.licenseArmed === "1";
+    if (btn && preArmed) delete btn.dataset.licenseArmed;
     try {
       if (btn) btn.disabled = true;
       if (status) status.textContent = t("gallery.redo.running");
-      const data = await api("/api/generate", {
-        method: "POST",
-        body: JSON.stringify({
-          mode: "only",
-          only: eds.join(","),
-          engine: $("g-engine")?.value || $("o-engine")?.value || "kontext",
-          strength: Number($("g-strength")?.value || $("o-strength")?.value || 0.45),
-          force: true,
-          file: state.archiveFile || $("x-file")?.value,
-        }),
-      });
+      let data;
+      try {
+        data = await api("/api/generate", { method: "POST", body: JSON.stringify(buildPayload(Boolean(state.licenseAck || preArmed))) });
+        if (preArmed) state.licenseAck = true;
+      } catch (e) {
+        if (e.payload?.code === "license_ack_required") {
+          if (btn) {
+            btn.dataset.licenseArmed = "1";
+            setTimeout(() => { delete btn.dataset.licenseArmed; }, 15_000);
+          }
+          if (status) status.textContent = e.message;
+          showToast(e.message);
+          return;
+        }
+        throw e;
+      }
+      // Clear "redo" marks on successfully regenerated editions so they return to unmarked for fresh review
+      if (targetDir && Number(data.count || 0) > 0) {
+        const nextMarks = { ...(state.galleryMarks || {}) };
+        for (const ed of eds) {
+          if (nextMarks[String(ed)] === "redo") delete nextMarks[String(ed)];
+        }
+        await api("/api/marks", { method: "POST", body: JSON.stringify({ dir: targetDir, marks: nextMarks }) }).catch(() => {});
+      }
       if (status) status.textContent = t("gallery.redo.done", { count: data.count || eds.length });
-      if (state.galleryDir) await loadGalleryDir(state.galleryDir);
+      if (targetDir) await loadGalleryDir(targetDir);
     } catch (e) {
       if (status) status.textContent = e.message;
     } finally {

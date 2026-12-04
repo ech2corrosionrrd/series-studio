@@ -4,10 +4,12 @@
  * Fast deterministic operations + optional headless render pipeline.
  */
 import "../src/require-node.mjs";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeJsonAtomic } from "../src/fs-safe.mjs";
+import { withGenesis } from "../src/genesis.mjs";
+import { dnaKeysFromItems } from "../src/recipes.mjs";
 import { addVersion } from "../src/versions.mjs";
 import { appendRenderLog, capError, spendCap, spentToday } from "../src/spend.mjs";
 import { failureBreaker } from "../src/pool.mjs";
@@ -200,7 +202,7 @@ function cmdValidate(presetPath) {
 function makeArchive(preset) {
   // Ручні правки рецептів лежать у preset.overrides; студія їх застосовує, тож CLI мусить так само, інакше той самий пресет дає різні архіви.
   const recipes = buildRecipes(preset, { items: preset.overrides || {} });
-  const traitKeys = loadTraitsFromPreset(preset).map((t) => t.key);
+  const traitKeys = dnaKeysFromItems(loadTraitsFromPreset(preset));
   const dups = duplicates(recipes, traitKeys);
   if (dups.length) {
     throw new Error(`duplicate DNA groups: ${JSON.stringify(dups)}`);
@@ -320,16 +322,52 @@ async function cmdRender(presetPath, opts = {}) {
     process.exit(1);
   }
 
+  const lineBaseFor = (recipe) => {
+    if (recipe?.line && Array.isArray(preset.lines)) {
+      const lineObj = preset.lines.find((l) => l && l.id === recipe.line);
+      const candidates = [
+        lineObj?.baseImage,
+        `${recipe.line}.png`,
+        `${recipe.line}.jpg`,
+        `${recipe.line}.jpeg`,
+        `${recipe.line}.webp`,
+      ].filter(Boolean);
+      for (const name of candidates) {
+        const p = join(inputDir, basename(name));
+        if (existsSync(p)) return p;
+      }
+    }
+    return primaryPath;
+  };
+  const mimeForPath = (p) => {
+    const low = String(p || "").toLowerCase();
+    if (low.endsWith(".webp")) return "image/webp";
+    if (low.endsWith(".jpg") || low.endsWith(".jpeg")) return "image/jpeg";
+    return "image/png";
+  };
+
   mkdirSync(outDir, { recursive: true });
+  const toRender = opts.force
+    ? targetRecipes
+    : targetRecipes.filter((r) => !existsSync(join(outDir, `${r.edition}.png`)));
+  const skippedExisting = targetRecipes.length - toRender.length;
+  if (skippedExisting > 0) {
+    console.log(`Skipping ${skippedExisting} existing frames (pass --force to re-render).`);
+  }
+  if (!toRender.length) {
+    console.log("Nothing left to render.");
+    return;
+  }
   const concurrency = Math.max(1, Math.min(4, Number(opts.concurrency) || 2));
   console.log(`Starting render with concurrency ${concurrency}...`);
 
   const results = await mapConcurrent(
-    targetRecipes,
+    toRender,
     concurrency,
     async (recipe) => {
-      const mime = primaryFile.endsWith(".png") ? "image/png" : "image/jpeg";
-      const image = readFileSync(primaryPath);
+      const basePath = lineBaseFor(recipe);
+      const mime = mimeForPath(basePath);
+      const image = readFileSync(basePath);
       const ctx = engineCtx(process.env);
       let buf;
       try {
@@ -340,6 +378,7 @@ async function cmdRender(presetPath, opts = {}) {
             mime,
             seed: recipe.seed,
             strength,
+            signal: breaker.signal,
           }, ctx),
         );
       } catch (e) {
@@ -369,15 +408,19 @@ async function cmdRender(presetPath, opts = {}) {
   if (breaker.reason) console.error(`\n[STOPPED] ${breaker.reason}`);
 
   const okCount = results.filter((r) => r.ok).length;
-  console.log(`\nDone! Successfully rendered ${okCount} images to ${outDir}`);
+  const failCount = toRender.length - okCount;
+  console.log(`\nDone! Successfully rendered ${okCount}/${toRender.length} images to ${outDir}`);
+  if (okCount === 0 || breaker.reason) {
+    process.exitCode = 1;
+  }
 
   if (opts.notify) {
     const notifyRes = await dispatchBatchNotification({
       presetId: preset.id,
       presetName: preset.name,
-      total: targetRecipes.length,
+      total: toRender.length,
       success: okCount,
-      failed: targetRecipes.length - okCount,
+      failed: failCount,
       outputDir: outDir,
     });
     if (notifyRes.sent) {
@@ -439,15 +482,55 @@ async function cmdTriage(setDirPath, opts = {}) {
 
   loadKeys();
   let apiKey = null;
-  if (provider === "vision" || provider === "openai" || provider === "anthropic") {
-    apiKey = process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY;
+  let effectiveProvider = provider;
+  if (provider === "openai") {
+    apiKey = process.env.OPENAI_API_KEY || null;
+    if (!apiKey) {
+      console.error("[ERROR] OPENAI_API_KEY is required for --provider openai");
+      process.exit(1);
+    }
+  } else if (provider === "anthropic") {
+    apiKey = process.env.ANTHROPIC_API_KEY || null;
+    if (!apiKey) {
+      console.error("[ERROR] ANTHROPIC_API_KEY is required for --provider anthropic");
+      process.exit(1);
+    }
+  } else if (provider === "vision") {
+    if (process.env.OPENAI_API_KEY) {
+      apiKey = process.env.OPENAI_API_KEY;
+      effectiveProvider = "openai";
+    } else if (process.env.ANTHROPIC_API_KEY) {
+      apiKey = process.env.ANTHROPIC_API_KEY;
+      effectiveProvider = "anthropic";
+    } else {
+      console.warn("[WARN] Neither OPENAI_API_KEY nor ANTHROPIC_API_KEY is set; falling back to heuristic.");
+      effectiveProvider = "heuristic";
+    }
   }
 
   const results = await triageBatch(items, {
     concurrency: opts.concurrency || 2,
-    provider: apiKey ? provider : "heuristic",
+    provider: effectiveProvider,
     apiKey,
     preset,
+  });
+
+  // Persist triage.json by merging on edition so prior Vision/heuristic results stay intact
+  const triagePath = join(setDir, "triage.json");
+  let prevResults = [];
+  if (existsSync(triagePath)) {
+    try {
+      const prev = JSON.parse(readFileSync(triagePath, "utf8"));
+      if (Array.isArray(prev?.results)) prevResults = prev.results;
+    } catch { /* start fresh */ }
+  }
+  const mergedMap = new Map(prevResults.map((r) => [r.edition, r]));
+  for (const r of results) mergedMap.set(r.edition, r);
+  const merged = [...mergedMap.values()].sort((a, b) => (a.edition ?? 0) - (b.edition ?? 0));
+  writeJsonAtomic(triagePath, {
+    updatedAt: new Date().toISOString(),
+    provider: effectiveProvider,
+    results: merged,
   });
 
   console.log("\n--- Triage Results ---");
@@ -508,12 +591,43 @@ async function cmdPin(setDirPath, opts = {}) {
 }
 
 
+function resolveReleaseArchivePath(archivePath) {
+  const raw = archivePath || "archive.json";
+  const abs = resolve(raw);
+  if (existsSync(abs)) {
+    if (statSync(abs).isDirectory()) {
+      const nested = join(abs, "archive.json");
+      if (existsSync(nested)) return nested;
+    }
+    return abs;
+  }
+  const localFallback = resolve("archive.json");
+  if (existsSync(localFallback)) {
+    try {
+      const doc = loadJson(localFallback);
+      const want = basename(raw);
+      if (want === "archive.json" || (doc?.presetId && want === `${doc.presetId}.json`)) {
+        console.log(`Note: ${raw} not found here; using ${localFallback} from this deploy kit.`);
+        return localFallback;
+      }
+    } catch { /* fall through to normal loadJson error */ }
+  }
+  return abs;
+}
+
 function cmdReleaseInit(archivePath, opts = {}) {
-  const archive = loadJson(archivePath);
+  const archive = loadJson(resolveReleaseArchivePath(archivePath));
   let preset = {};
   const presetPath = opts.preset || (archive.presetId ? resolve("presets", `${archive.presetId}.json`) : null);
   if (presetPath && existsSync(presetPath)) {
     try { preset = loadJson(presetPath); } catch {}
+  } else {
+    preset = {
+      name: archive.presetName || archive.name,
+      symbol: archive.symbol,
+      description: archive.description,
+      genesis: Boolean(archive.genesis),
+    };
   }
   const cfg = releaseFromArchive(archive, preset, opts);
   const out = resolve(opts.out || "release.json");
@@ -525,14 +639,37 @@ function cmdReleaseInit(archivePath, opts = {}) {
   console.log(`Release config written: ${out}`);
   console.log("Fill in creators[0].address, price, mint.startDate and mint.limitPerWallet.");
   console.log("Allowlist: set allowlist to a list of wallets (or { label, wallets }), then: series guards release.json");
-  console.log("Hidden reveal: series upload, series hidden --uri <hidden.json link>, series mint --keypair, then series reveal --keypair.");
+  console.log("Hidden reveal: series upload . --include-hidden, series hidden --uri <hidden.json link>, series mint --keypair, then series reveal --keypair.");
+}
+
+function loadAllowlistFile(filePath) {
+  const text = readFileSync(resolve(filePath), "utf8");
+  const trimmed = text.trim();
+  const extract = (arr) => arr.map((w) => (typeof w === "string" ? w : w?.wallet || w?.address || "")).filter(Boolean);
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return { wallets: extract(parsed) };
+      if (parsed && typeof parsed === "object") {
+        if (Array.isArray(parsed.wallets)) return { label: parsed.label, wallets: extract(parsed.wallets) };
+        if (parsed.wallets && typeof parsed.wallets === "object") {
+          return { label: parsed.label, wallets: Object.keys(parsed.wallets) };
+        }
+      }
+    } catch { /* fall back to plain-text parser */ }
+  }
+  return { wallets: parseAllowlistText(text) };
 }
 
 function cmdGuards(releasePath, opts = {}) {
   const cfg = loadJson(releasePath);
   if (opts.allowlist) {
-    const text = readFileSync(resolve(opts.allowlist), "utf8");
-    cfg.allowlist = { ...(typeof cfg.allowlist === "object" && cfg.allowlist ? cfg.allowlist : {}), wallets: parseAllowlistText(text) };
+    const loaded = loadAllowlistFile(opts.allowlist);
+    cfg.allowlist = {
+      ...(typeof cfg.allowlist === "object" && cfg.allowlist ? cfg.allowlist : {}),
+      ...(loaded.label ? { label: loaded.label } : {}),
+      wallets: loaded.wallets,
+    };
   }
   const { errors, warnings } = validateRelease(cfg);
   for (const w of warnings) console.log(`warning: ${w}`);
@@ -608,7 +745,12 @@ function cmdHidden(bundleDir, opts = {}) {
   }
   writeJsonAtomic(join(dir, "reveal-data.json"), items);
   writeJsonAtomic(join(dir, "hidden-settings.json"), settings);
-  writeJsonAtomic(join(dir, "hidden.json"), placeholderMetadata({ name, description: opts.description || "Hidden until reveal." }));
+  const hiddenJsonPath = join(dir, "hidden.json");
+  if (!existsSync(hiddenJsonPath) || opts.force) {
+    writeJsonAtomic(hiddenJsonPath, placeholderMetadata({ name, description: opts.description || "Hidden until reveal." }));
+  } else {
+    console.log(`Kept existing ${hiddenJsonPath} (pass --force to overwrite).`);
+  }
   const png = join(dir, "hidden.png");
   if (!existsSync(png)) writeFileSync(png, placeholderPng());
   console.log(`Hidden settings written: ${join(dir, "hidden-settings.json")}`);
@@ -688,17 +830,28 @@ async function cmdMint(releasePath, opts = {}) {
     return;
   }
   const file = mintRecordPath(releasePath, opts);
+  const rpcUrl = opts.rpc || process.env.SOLANA_RPC_URL || "https://solana-rpc.publicnode.com";
   try {
     const signature = await sendInstructions({
       instructions: plan.instructions,
       signers: [payer, asset],
-      rpcUrl: opts.rpc || process.env.SOLANA_RPC_URL || "https://solana-rpc.publicnode.com",
+      rpcUrl,
       feePayer: payer.publicKey,
+      priorityFeeMicroLamports: Number.isFinite(opts.priorityFee) ? opts.priorityFee : undefined,
     });
+    let concurrentWarn = false;
+    try {
+      const post = await readMintState(cfg, { rpcUrl });
+      if (post.itemsRedeemed !== plan.index + 1) concurrentWarn = post.itemsRedeemed;
+    } catch { /* post-mint RPC check is best-effort */ }
     appendMintRecord(file, { ...plan, mintSignature: signature });
     console.log(`Mint signature: ${signature}`);
     console.log(`Recorded index ${plan.index} in ${file}`);
-    console.log("After the sale: series reveal <bundle> --keypair <collection-update-authority.json>");
+    if (concurrentWarn !== false) {
+      console.warn(`[WARN] itemsRedeemed is now ${concurrentWarn} (expected ${plan.index + 1}): another mint landed concurrently; verify index for asset ${plan.asset} in ${file} before running series reveal.`);
+    }
+    const mintsHint = dirname(file) === resolve(".") ? "" : ` --mints ${file}`;
+    console.log(`After the sale: series reveal <bundle> --keypair <collection-update-authority.json>${mintsHint}`);
   } catch (e) {
     console.error(`[ERROR] ${e.message}`);
     console.error(`The asset key was ${plan.asset}. It was not written to mints.json because the mint was not confirmed.`);
@@ -755,7 +908,15 @@ async function cmdReveal(bundleDir, opts = {}) {
     console.log("Without --keypair this command does not sign. EVM delayed reveal stays in the thirdweb dashboard.");
     return;
   }
-  const mintsFile = resolve(opts.mints || join(dir, "mints.json"));
+  let mintsFile = opts.mints ? resolve(opts.mints) : join(dir, "mints.json");
+  if (!opts.mints && !existsSync(mintsFile)) {
+    const candidates = [
+      opts.release ? join(dirname(resolve(opts.release)), "mints.json") : null,
+      resolve("mints.json"),
+    ].filter(Boolean);
+    const found = candidates.find((p) => existsSync(p));
+    if (found) mintsFile = found;
+  }
   if (!existsSync(mintsFile)) {
     console.error(`[ERROR] ${mintsFile} not found. series mint records each asset there. A mint made elsewhere needs { items: [{ index, asset }] }.`);
     process.exit(1);
@@ -798,6 +959,7 @@ async function cmdReveal(bundleDir, opts = {}) {
         signers: [payer],
         rpcUrl,
         feePayer: payer.publicKey,
+        priorityFeeMicroLamports: Number.isFinite(opts.priorityFee) ? opts.priorityFee : undefined,
       });
       markRevealed(mintsFile, row.index, signature);
       console.log(`Revealed ${row.index} ${row.asset}: ${signature}`);
@@ -900,8 +1062,9 @@ function cmdCompose(archivePath, opts = {}) {
 
 async function cmdUpload(bundleDir, opts = {}) {
   const dir = resolve(bundleDir);
+  const network = opts.devnet ? "devnet" : process.env.IRYS_NETWORK;
   if (opts.dryRun && !opts.keypair) {
-    const p = planUpload(dir);
+    const p = planUpload(dir, { network: network || "mainnet", includeHidden: Boolean(opts.includeHidden) });
     console.log(`${p.total} entries, ${p.uploaded} already uploaded, ${p.todo.length} to upload (${(p.bytes / 1024 / 1024).toFixed(2)} MB). Price needs --keypair.`);
     return;
   }
@@ -913,8 +1076,9 @@ async function cmdUpload(bundleDir, opts = {}) {
     bundleDir: dir,
     key: loadKeypairFile(resolve(opts.keypair)),
     // devnet picks its own RPC unless --rpc is given; SOLANA_RPC_URL (usually mainnet) must not leak into a rehearsal
-    network: opts.devnet ? "devnet" : process.env.IRYS_NETWORK,
+    network,
     rpcUrl: opts.rpc || (opts.devnet || /^devnet$/i.test(String(process.env.IRYS_NETWORK || "").trim()) ? undefined : process.env.SOLANA_RPC_URL) || undefined,
+    includeHidden: Boolean(opts.includeHidden),
     dryRun: Boolean(opts.dryRun),
     fund: !opts.noFund,
     maxPriceSol: Number.isFinite(opts.maxPrice) ? opts.maxPrice : undefined,
@@ -922,6 +1086,7 @@ async function cmdUpload(bundleDir, opts = {}) {
   });
   console.log(`
 Done: ${res.uploadedNow} uploaded now, ${res.alreadyUploaded} were already in cache. Cache: ${res.cacheFile}`);
+  if (res.hiddenUri) console.log(`Hidden JSON URI: ${res.hiddenUri}`);
 }
 
 async function cmdVerify(releasePath, opts = {}) {
@@ -959,9 +1124,11 @@ function cmdManifest(archivePath, opts = {}) {
   const namePrefix = opts.namePrefix || (archive.presetId ? `${archive.presetId} #` : "Series #");
   const description = opts.description || (preset?.description || "");
 
-  const csv = exportManifestCsv(archive.recipes || [], traitItems, {
+  const relArchive = withGenesis(archive, preset);
+  const csv = exportManifestCsv(relArchive.recipes || [], traitItems, {
     profile,
     zeroIndexed: isZeroIndex,
+    genesis: Boolean(relArchive.genesis),
     imageUriPrefix,
     animationUriPrefix,
     namePrefix,
@@ -971,7 +1138,7 @@ function cmdManifest(archivePath, opts = {}) {
   const out = resolve(opts.out || join("out", `manifest-${archive.presetId || "series"}.csv`));
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, csv, "utf8");
-  console.log(`Wrote launchpad CSV manifest: ${out} (${(archive.recipes || []).length} items, profile: ${profile})`);
+  console.log(`Wrote launchpad CSV manifest: ${out} (${(relArchive.recipes || []).length} items, profile: ${profile})`);
 }
 
 function cmdReleaseConfig(archivePath, opts = {}) {
@@ -987,6 +1154,7 @@ function cmdReleaseConfig(archivePath, opts = {}) {
       } catch {}
     }
   }
+  const relArchive = withGenesis(archive, preset);
 
   const profile = opts.profile || "opensea";
   const isZeroIndex = Boolean(opts.zeroIndex || opts.zeroIndexed);
@@ -1010,19 +1178,31 @@ function cmdReleaseConfig(archivePath, opts = {}) {
   };
 
   if (profile === "launchmynft" || (profile === "magiceden" && opts.legacy)) {
-    const sugar = buildSugarConfig(archive, preset || {}, configOpts);
+    const sugar = buildSugarConfig(relArchive, preset || {}, configOpts);
     const out = resolve(opts.out || join("out", `sugar-${archive.presetId || "series"}.json`));
     mkdirSync(dirname(out), { recursive: true });
     writeJsonAtomic(out, sugar);
     console.log(`Wrote legacy Sugar config: ${out} (profile: ${profile})`);
   } else if (profile === "magiceden") {
-    const core = buildCoreCandyConfig(archive, preset || {}, configOpts);
+    const core = buildCoreCandyConfig(relArchive, preset || {}, configOpts);
     const out = resolve(opts.out || join("out", `cm-config-${archive.presetId || "series"}.json`));
     mkdirSync(dirname(out), { recursive: true });
     writeJsonAtomic(out, core);
     console.log(`Wrote Core Candy Machine config: ${out} (profile: ${profile})`);
+  } else if (profile === "ordinalsbot") {
+    const ord = {
+      profile: "ordinalsbot",
+      standard: "Bitcoin Ordinals",
+      name: namePrefix.replace(/\s*#$/, ""),
+      total_supply: Number(relArchive.size ?? relArchive.recipes?.length ?? 0),
+      recommendedFile: "manifest.csv",
+    };
+    const out = resolve(opts.out || join("out", `ordinals-${archive.presetId || "series"}.json`));
+    mkdirSync(dirname(out), { recursive: true });
+    writeJsonAtomic(out, ord);
+    console.log(`Wrote OrdinalsBot config: ${out} (profile: ${profile})`);
   } else {
-    const tw = buildThirdwebConfig(archive, preset || {}, configOpts);
+    const tw = buildThirdwebConfig(relArchive, preset || {}, configOpts);
     const out = resolve(opts.out || join("out", `thirdweb-${archive.presetId || "series"}.json`));
     mkdirSync(dirname(out), { recursive: true });
     writeJsonAtomic(out, tw);
@@ -1139,12 +1319,22 @@ async function cmdDataset(archivePath, opts = {}) {
   console.log(`  Trigger Word  : ${opts.trigger || opts.triggerWord || "(none)"}`);
   console.log(`  Format        : ${opts.format || "tags"}`);
 
+  let marks = {};
+  if (opts.onlyKeep) {
+    const marksPath = join(imagesDir, "marks.json");
+    if (existsSync(marksPath)) {
+      try { marks = JSON.parse(readFileSync(marksPath, "utf8")); } catch {}
+    }
+  }
+
   const res = await exportDatasetZip({
     archive,
     preset,
     setDir: imagesDir,
+    marks,
     opts: {
       ...opts,
+      onlyKeep: Boolean(opts.onlyKeep),
       triggerWord: opts.trigger || opts.triggerWord,
       outPath: outZip,
     },
@@ -1178,60 +1368,86 @@ async function cmdNotify(message, opts = {}) {
 
 function parseOpts(args) {
   const opts = {};
-  for (let i = 0; i < args.length; i++) {
+  const fail = (msg) => {
+    console.error(`[ERROR] ${msg}`);
+    process.exit(1);
+  };
+  let i = 0;
+  const takeVal = (flag) => {
+    const v = args[++i];
+    if (v === undefined || v === "" || (v.startsWith("-") && !/^-\d/.test(v))) {
+      fail(`Missing value for ${flag}`);
+    }
+    return v;
+  };
+  const takeNum = (flag, { int = false, min = 0 } = {}) => {
+    const raw = takeVal(flag);
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < min || (int && !Number.isInteger(n))) {
+      fail(`Invalid numeric value for ${flag}: "${raw}"`);
+    }
+    return n;
+  };
+  for (i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === "-o" || a === "--out") opts.out = args[++i];
-    else if (a === "-e" || a === "--engine") opts.engine = args[++i];
-    else if (a === "-s" || a === "--strength") opts.strength = Number(args[++i]);
-    else if (a === "-c" || a === "--concurrency") opts.concurrency = Number(args[++i]);
-    else if (a === "-a" || a === "--archive") opts.archive = args[++i];
-    else if (a === "-p" || a === "--preset") opts.preset = args[++i];
-    else if (a === "--profile") opts.profile = args[++i];
-    else if (a === "--creator" || a === "--creator-address") opts.creator = args[++i];
-    else if (a === "--price") opts.price = Number(args[++i]);
-    else if (a === "--fee") opts.fee = Number(args[++i]);
-    else if (a === "--symbol") opts.symbol = args[++i];
+    if (a === "-o" || a === "--out") opts.out = takeVal(a);
+    else if (a === "-e" || a === "--engine") opts.engine = takeVal(a);
+    else if (a === "-s" || a === "--strength") opts.strength = takeNum(a, { min: 0 });
+    else if (a === "-c" || a === "--concurrency") opts.concurrency = takeNum(a, { int: true, min: 1 });
+    else if (a === "-a" || a === "--archive") opts.archive = takeVal(a);
+    else if (a === "-p" || a === "--preset") opts.preset = takeVal(a);
+    else if (a === "--profile") opts.profile = takeVal(a);
+    else if (a === "--creator" || a === "--creator-address") opts.creator = takeVal(a);
+    else if (a === "--price") opts.price = takeNum(a, { min: 0 });
+    else if (a === "--fee") opts.fee = takeNum(a, { int: true, min: 0 });
+    else if (a === "--symbol") opts.symbol = takeVal(a);
     else if (a === "--zero-index" || a === "--zero-indexed") opts.zeroIndex = true;
-    else if (a === "--image-prefix" || a === "--image-uri-prefix") opts.imagePrefix = args[++i];
-    else if (a === "--anim-prefix" || a === "--animation-prefix" || a === "--animation-uri-prefix") opts.animPrefix = args[++i];
-    else if (a === "--name-prefix") opts.namePrefix = args[++i];
-    else if (a === "--description") opts.description = args[++i];
-    else if (a === "--name") opts.name = args[++i];
-    else if (a === "--provider") opts.provider = args[++i];
+    else if (a === "--image-prefix" || a === "--image-uri-prefix") opts.imagePrefix = takeVal(a);
+    else if (a === "--anim-prefix" || a === "--animation-prefix" || a === "--animation-uri-prefix") opts.animPrefix = takeVal(a);
+    else if (a === "--name-prefix") opts.namePrefix = takeVal(a);
+    else if (a === "--description") opts.description = takeVal(a);
+    else if (a === "--name") opts.name = takeVal(a);
+    else if (a === "--provider") opts.provider = takeVal(a);
     else if (a === "--apply") opts.apply = true;
-    else if (a === "--limit" || a === "--sample") opts.limit = Number(args[++i]);
+    else if (a === "--limit" || a === "--sample") opts.limit = takeNum(a, { int: true, min: 1 });
     else if (a === "--dry-run") opts.dryRun = true;
-    else if (a === "--keypair") opts.keypair = args[++i];
-    else if (a === "--cert") opts.cert = args[++i];
-    else if (a === "--key") opts.key = args[++i];
-    else if (a === "--alg") opts.alg = args[++i];
-    else if (a === "--tsa") opts.tsa = args[++i];
-    else if (a === "--max-price") opts.maxPrice = Number(args[++i]);
+    else if (a === "--keypair") opts.keypair = takeVal(a);
+    else if (a === "--cert") opts.cert = takeVal(a);
+    else if (a === "--key") opts.key = takeVal(a);
+    else if (a === "--alg") opts.alg = takeVal(a);
+    else if (a === "--tsa") opts.tsa = takeVal(a);
+    else if (a === "--max-price") opts.maxPrice = takeNum(a, { min: 0.000001 });
     else if (a === "--no-fund") opts.noFund = true;
+    else if (a === "--include-hidden") opts.includeHidden = true;
+    else if (a === "--force") opts.force = true;
+    else if (a === "--only-keep") opts.onlyKeep = true;
+    else if (a === "-m" || a === "--message") opts.message = takeVal(a);
+    else if (a === "--priority-fee") opts.priorityFee = takeNum(a, { min: 0 });
     else if (a === "--devnet") opts.devnet = true;
-    else if (a === "--rpc") opts.rpc = args[++i];
-    else if (a === "--allowlist") opts.allowlist = args[++i];
-    else if (a === "--uri") opts.uri = args[++i];
-    else if (a === "--uri-prefix") opts.uriPrefix = args[++i];
-    else if (a === "--layers") opts.layers = args[++i];
-    else if (a === "--base") opts.base = args[++i];
-    else if (a === "--over") opts.over = args[++i];
-    else if (a === "--preview") opts.preview = args[++i];
-    else if (a === "--only") opts.only = String(args[++i] || "").split(",").map((k) => k.trim()).filter(Boolean);
-    else if (a === "--check") opts.check = args[++i];
-    else if (a === "--group") opts.group = args[++i];
+    else if (a === "--rpc") opts.rpc = takeVal(a);
+    else if (a === "--allowlist") opts.allowlist = takeVal(a);
+    else if (a === "--uri") opts.uri = takeVal(a);
+    else if (a === "--uri-prefix") opts.uriPrefix = takeVal(a);
+    else if (a === "--layers") opts.layers = takeVal(a);
+    else if (a === "--base") opts.base = takeVal(a);
+    else if (a === "--over") opts.over = takeVal(a);
+    else if (a === "--preview") opts.preview = takeVal(a);
+    else if (a === "--only") opts.only = String(takeVal(a)).split(",").map((k) => k.trim()).filter(Boolean);
+    else if (a === "--check") opts.check = takeVal(a);
+    else if (a === "--group") opts.group = takeVal(a);
     else if (a === "--public") opts.public = true;
-    else if (a === "--bundle") opts.bundle = args[++i];
-    else if (a === "--mints") opts.mints = args[++i];
-    else if (a === "--release") opts.release = args[++i];
-    else if (a === "--index") opts.index = Number(args[++i]);
+    else if (a === "--bundle") opts.bundle = takeVal(a);
+    else if (a === "--mints") opts.mints = takeVal(a);
+    else if (a === "--release") opts.release = takeVal(a);
+    else if (a === "--index") opts.index = takeNum(a, { int: true, min: 0 });
     else if (a === "--notify") opts.notify = true;
-    else if (a === "--trigger" || a === "--trigger-word") opts.trigger = args[++i];
-    else if (a === "--images" || a === "--set-dir") opts.images = args[++i];
-    else if (a === "--format") opts.format = args[++i];
+    else if (a === "--trigger" || a === "--trigger-word") opts.trigger = takeVal(a);
+    else if (a === "--images" || a === "--set-dir") opts.images = takeVal(a);
+    else if (a === "--format") opts.format = takeVal(a);
     else if (a === "--legacy") opts.legacy = true;
     else if (a === "--verify") opts.verify = true;
-    else if (a === "--provenance") opts.provenance = args[++i];
+    else if (a === "--provenance") opts.provenance = takeVal(a);
+    else if (a.startsWith("-")) fail(`Unknown option: ${a}`);
   }
   return opts;
 }
@@ -1246,6 +1462,7 @@ async function cmdEngines() {
     if (id === "comfyui") available = Boolean(process.env.COMFYUI_URL || process.env.COMFYUI_ENABLED === "1");
     if (id === "a1111") available = Boolean(process.env.A1111_URL || process.env.SD_WEBUI_URL || process.env.A1111_ENABLED === "1");
     if (id === "fal" && !available) available = Boolean(process.env.FAL_API_KEY);
+    if (id === "mock") available = true;
     const status = available ? "✓ READY" : "— missing key/URL";
     console.log(`  • ${id.padEnd(12)} | $${String(eng.costUsd).padEnd(5)} | ${status.padEnd(20)} | ${eng.title}`);
   }
@@ -1328,8 +1545,11 @@ async function cmdRepairPng(dir, opts = {}) {
   console.log(`Scanned ${r.scanned} .png files: ${r.png} already PNG, ${verb} ${r.converted.length}, failed ${r.failed.length}.`);
   for (const f of r.converted) console.log(`  ${verb}: ${f}`);
   for (const f of r.failed) console.error(`  failed: ${f}`);
-  if (r.failed.length || (!r.sharp && r.converted.length === 0 && r.scanned > r.png)) {
+  if (!r.sharp && r.converted.length === 0 && r.scanned > r.png) {
     console.error("sharp is not installed: run `npm i sharp`, then repeat.");
+    process.exit(1);
+  }
+  if (r.failed.length) {
     process.exit(1);
   }
   if (!opts.dryRun && r.converted.length) {
@@ -1462,8 +1682,8 @@ async function main(argv) {
     return;
   }
   if (cmd === "release-init") {
-    if (!args[1]) usage(1);
-    cmdReleaseInit(args[1], parseOpts(args.slice(2)));
+    const hasPos = Boolean(args[1] && !args[1].startsWith("-"));
+    cmdReleaseInit(hasPos ? args[1] : "archive.json", parseOpts(hasPos ? args.slice(2) : args.slice(1)));
     return;
   }
   if (cmd === "guards") {
@@ -1502,13 +1722,17 @@ async function main(argv) {
     return;
   }
   if (cmd === "notify") {
-    const opts = parseOpts(args.slice(1));
-    await cmdNotify(args[1], opts);
+    const hasPos = Boolean(args[1] && !args[1].startsWith("-"));
+    const opts = parseOpts(hasPos ? args.slice(2) : args.slice(1));
+    await cmdNotify(hasPos ? args[1] : undefined, opts);
     return;
   }
   console.error(`Unknown command: ${cmd}`);
   usage(1);
 }
 
-main(process.argv);
+main(process.argv).catch((e) => {
+  console.error(`[ERROR] ${e?.message || e}`);
+  process.exit(1);
+});
 

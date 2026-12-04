@@ -227,6 +227,7 @@ export async function triageImageVision({
           "anthropic-version": "2023-06-01",
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(Number(process.env.VISION_TIMEOUT_MS || 45_000)),
         body: JSON.stringify({
           model: anthropicModel(),
           max_tokens: 1500,
@@ -259,6 +260,7 @@ export async function triageImageVision({
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(Number(process.env.VISION_TIMEOUT_MS || 45_000)),
         body: JSON.stringify({
           model: "gpt-4o",
           messages: [

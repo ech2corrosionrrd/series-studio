@@ -27,6 +27,7 @@
 # Idempotent: re-running updates the image and config; data is never touched.
 # Rollback: deploy/series-lab/phase3-rollback.sh · clean slate: reset-staging.sh
 set -euo pipefail
+umask 077
 
 SRC_TAR="${1:?usage: phase3.sh <source.tar>}"
 BASE=/opt/series-lab
@@ -137,7 +138,7 @@ services:
       - ./data-next:/data
     expose:
       - "5344"
-    mem_limit: 512m
+    mem_limit: 1024m
     restart: unless-stopped
     logging:
       driver: json-file
@@ -152,9 +153,13 @@ networks:
     name: $NETWORK
     external: true
 EOF
-chown -R "$LAB_USER:$LAB_USER" "$BASE"
-# Container is uid 1000, not root. Secrets stay with $LAB_USER; only the data volume
-# is given to the process. Existing root-owned ledgers need this chown once.
+# Keep /opt/series-lab and root-cron backup files owned by root:root (never chown -R to a non-root user).
+chown root:root "$BASE" "$BASE/lab.env" "$BASE/.env.series-lab"
+chmod 755 "$BASE"
+chmod 600 "$BASE/lab.env" "$BASE/.env.series-lab"
+chown -R "$LAB_USER:$LAB_USER" "$BASE/src"
+chown "$LAB_USER:$LAB_USER" "$BASE/docker-compose.yml"
+# Container is uid 1000, not root. Only the data volume is owned by uid 1000.
 chown -R 1000:1000 "$BASE/data-next"
 
 echo "==> 5. container"
@@ -170,7 +175,7 @@ BLOCK=$(cat <<EOF
 
 # Series Lab (deploy/series-lab/Caddyfile.staging in series-studio)
 http://$SERVICE_HOST {
-	reverse_proxy serieslab:5344
+	redir https://$SERVICE_HOST{uri} 301
 }
 https://$SERVICE_HOST {
 	import origin_tls

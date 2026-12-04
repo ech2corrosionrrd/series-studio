@@ -15,9 +15,10 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, resolve, relative } from "node:path";
+import { basename, isAbsolute, join, resolve, relative } from "node:path";
 import { parseBackdropColor, tintBackdrop } from "./backdrop-tint.mjs";
 import { decodePngRgba } from "./dupes.mjs";
+import { isInsideDir } from "./fs-safe.mjs";
 import { frameOffsetFor, readFrameOffsets } from "./frame-offsets.mjs";
 import { estimateAlignment, warpRgba } from "./layer-align.mjs";
 import { encodeRgbaPng, resizePng } from "./png-fit.mjs";
@@ -107,7 +108,7 @@ export function shiftRgba(rgba, width, height, dx, dy) {
 export function layerFileFor(layerDir, trait, value, opt) {
   if (opt?.layer) {
     const rel = String(opt.layer).replaceAll("\\", "/");
-    if (rel.startsWith("/") || rel.split("/").includes("..")) {
+    if (rel.startsWith("/") || /^[a-zA-Z]:/.test(rel) || isAbsolute(rel) || rel.split("/").includes("..")) {
       throw new Error(`bad layer path for ${trait.key}: "${opt.layer}"`);
     }
     return join(layerDir, rel);
@@ -118,13 +119,10 @@ export function layerFileFor(layerDir, trait, value, opt) {
 }
 
 function assertInside(root, file) {
-  const base = resolve(root);
-  const target = resolve(file);
-  const rel = relative(base, target);
-  if (rel.startsWith("..") || rel.split(/[/\\]/).includes("..")) {
+  if (!isInsideDir(root, file)) {
     throw new Error(`layer file escapes the layers directory: ${file}`);
   }
-  return target;
+  return resolve(file);
 }
 
 /** Numeric `z` of a trait, or null when it is not set / not a finite number. */
@@ -151,9 +149,9 @@ export function paintOrder(items) {
  * Stack base + trait PNGs for one recipe.
  * @returns {{ png: Buffer, dna: string, prompt: string, edition: number, sha256: string, layers: string[] }}
  */
-export function composeEdition({ recipe, items, basePng, layerDir, readFile = readFileSync, only = null, skipMissing = false, alignRef = null, frameOffset = null }) {
+export function composeEdition({ recipe, items, basePng, layerDir, readFile = readFileSync, only = null, skipMissing = false, alignRef = null, frameOffset = null, _decodedBase = null, _layerCache = null }) {
   if (!items?.length) throw new Error("compose: preset has no traits");
-  const base = decodePngRgba(basePng);
+  const base = _decodedBase || decodePngRgba(basePng);
   let canvas = Buffer.from(base.rgba);
   const used = ["base"];
   const skipped = [];
@@ -182,20 +180,35 @@ export function composeEdition({ recipe, items, basePng, layerDir, readFile = re
     if (!value || value === NONE) continue;
     const opt = option(items, trait.key, value);
     const file = assertInside(layerDir, layerFileFor(layerDir, trait, value, opt));
-    let buf = null;
-    try {
-      buf = readFile(file);
-    } catch {
-      buf = null;
-    }
-    if (!buf) {
-      if (skipMissing) {
-        skipped.push(`${trait.key}/${value}`);
-        continue;
+    const cacheKey = _layerCache ? `${file}\0${base.width}x${base.height}` : null;
+    let rgba;
+    if (cacheKey && _layerCache.has(cacheKey)) {
+      rgba = _layerCache.get(cacheKey);
+      if (rgba === null) {
+        if (skipMissing) {
+          skipped.push(`${trait.key}/${value}`);
+          continue;
+        }
+        throw new Error(`missing layer ${trait.key}=${value}: the layers folder has no ${relative(layerDir, file).replaceAll("\\", "/")}. A trait with no layers cannot be composed: remove it, or upload its layers`);
       }
-      throw new Error(`missing layer ${trait.key}=${value}: the layers folder has no ${relative(layerDir, file).replaceAll("\\", "/")}. A trait with no layers cannot be composed: remove it, or upload its layers`);
+    } else {
+      let buf = null;
+      try {
+        buf = readFile(file);
+      } catch {
+        buf = null;
+      }
+      if (!buf) {
+        if (cacheKey) _layerCache.set(cacheKey, null);
+        if (skipMissing) {
+          skipped.push(`${trait.key}/${value}`);
+          continue;
+        }
+        throw new Error(`missing layer ${trait.key}=${value}: the layers folder has no ${relative(layerDir, file).replaceAll("\\", "/")}. A trait with no layers cannot be composed: remove it, or upload its layers`);
+      }
+      rgba = decodeLayer(buf, base.width, base.height, `${trait.key}=${value}`);
+      if (cacheKey) _layerCache.set(cacheKey, rgba);
     }
-    let rgba = decodeLayer(buf, base.width, base.height, `${trait.key}=${value}`);
     if (trait.layerAlign === true) {
       // The move is found once per frame and shared by every aligned trait; a weak match leaves the layer where it was drawn.
       if (alignRef && !align) align = estimateAlignment(alignRef, basePng);
@@ -253,7 +266,7 @@ export function previewEdition({ archive, items, edition, basePng, layerDir, rea
  */
 export function layersSignature(layerDir, items = []) {
   const h = createHash("sha1");
-  h.update(JSON.stringify((items || []).map((t) => [t.key, t.layerOffset ?? null, t.layerAlign ?? null, (t.options || []).map((o) => [o.value, o.layer ?? null, o.backdrop ?? null])])));
+  h.update(JSON.stringify((items || []).map((t) => [t.key, t.z ?? null, t.layerOffset ?? null, t.layerAlign ?? null, (t.options || []).map((o) => [o.value, o.layer ?? null, o.backdrop ?? null])])));
   const walk = (dir, rel) => {
     let entries = [];
     try {
@@ -312,6 +325,8 @@ export function composeArchive({
   const layersSig = layersSignature(layerDir, items);
   const kept = new Map(((resume && previousCompose(outDir, baseSha256, layersSig)) || { editions: [] }).editions.map((e) => [e.edition, e]));
   const keys = dnaKeysFromItems(items);
+  let decodedBase = null;
+  const layerCache = new Map();
   for (const recipe of take) {
     // `shouldStop` / `onFrame` let a worker report progress and be stopped between frames; without them this is the plain loop.
     if (shouldStop?.()) {
@@ -334,7 +349,8 @@ export function composeArchive({
         continue;
       }
     }
-    const frame = composeEdition({ recipe, items, basePng, layerDir, readFile });
+    decodedBase ??= decodePngRgba(basePng);
+    const frame = composeEdition({ recipe, items, basePng, layerDir, readFile, _decodedBase: decodedBase, _layerCache: layerCache });
     writeFile(file, frame.png);
     editions.push({
       edition: recipe.edition,
@@ -409,6 +425,7 @@ export function overlaySet({
       kept = new Map();
     }
   }
+  const layerCache = new Map();
   for (const recipe of take) {
     if (shouldStop?.()) {
       stopped = true;
@@ -439,7 +456,7 @@ export function overlaySet({
         continue;
       }
     }
-    const frame = composeEdition({ recipe, items, basePng: source, layerDir, readFile, only, skipMissing: true, alignRef, frameOffset: offset });
+    const frame = composeEdition({ recipe, items, basePng: source, layerDir, readFile, only, skipMissing: true, alignRef, frameOffset: offset, _layerCache: layerCache });
     writeFile(outFile, frame.png);
     editions.push({
       srcSha256,

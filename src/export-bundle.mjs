@@ -41,6 +41,7 @@ import {
   buildChainReadme,
 } from "./archive-package.mjs";
 import { chainForProfile } from "./deploy-kit.mjs";
+import { writeZipToFile } from "./kit-zip.mjs";
 import { GENESIS_EDITION, displayEdition, hasGenesis, isGenesisRecipe, withoutGenesis } from "./genesis.mjs";
 
 // PNG, GIF and video are already compressed: DEFLATE spends the time and saves next to nothing (BETA-REVIEW R16)
@@ -61,12 +62,17 @@ export {
   getMediaCategory,
 };
 
-function readTriageCount(setDir) {
+function readTriageCount(setDir, includedEditions = null) {
   const file = join(setDir, "triage.json");
   if (!setDir || !existsSync(file)) return { frames: 0, editions: [] };
   try {
     const doc = JSON.parse(readFileSync(file, "utf8"));
-    return countMissingTraitFrames(doc?.results || doc);
+    let list = Array.isArray(doc?.results) ? doc.results : Array.isArray(doc) ? doc : [];
+    if (includedEditions) {
+      const inc = new Set(includedEditions.map(Number));
+      list = list.filter((r) => inc.has(Number(r?.edition)));
+    }
+    return countMissingTraitFrames(list);
   } catch {
     return { frames: 0, editions: [] };
   }
@@ -226,6 +232,11 @@ function selectGeneratedRecipes(recipes, marks, onlyKeep, imageEditionSet) {
     .map(([k]) => Number(k))
     .filter((n) => Number.isInteger(n) && n > 0);
   const keepSet = new Set(keepKeys);
+  const redoKeys = Object.entries(marks || {})
+    .filter(([, v]) => v === "redo")
+    .map(([k]) => Number(k))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const redoSet = new Set(redoKeys);
 
   if (onlyKeep) {
     if (keepSet.size > 0) {
@@ -242,7 +253,7 @@ function selectGeneratedRecipes(recipes, marks, onlyKeep, imageEditionSet) {
       const unmarked = recipes.filter((r) => imageEditionSet.has(r.edition) && !keepSet.has(r.edition)).length;
       return { recipes: selected, fallback: null, error: null, unmarked };
     }
-    const withImg = recipes.filter((r) => imageEditionSet.has(r.edition));
+    const withImg = recipes.filter((r) => imageEditionSet.has(r.edition) && !redoSet.has(r.edition));
     if (withImg.length) {
       return { recipes: withImg, fallback: "all_with_images", error: null };
     }
@@ -445,19 +456,21 @@ export async function buildBundleZip(params) {
     const displayEd = displayEdition(ed, { zeroIndexed: isZeroIndex, genesis: genesisInBundle });
 
     // Handle primary image
+    let imgExt = "png";
     if (media.imagePath) {
       let buf = readFileSync(media.imagePath);
+      imgExt = extname(media.imagePath).slice(1).toLowerCase() || "png";
       // Підписаний C2PA кадр не чіпаємо: перекодування стерло б маніфест.
       if (doUpscale && !hasC2pa(buf)) {
         const up = await upscale2x(buf);
         if (up.ok) {
           buf = up.buffer;
+          imgExt = "png";
           anyUpscaled = true;
         } else if (!upscaleSkippedReason) {
           upscaleSkippedReason = up.reason;
         }
       }
-      const imgExt = extname(media.imagePath).slice(1) || "png";
       const imgFileName = `${displayEd}.${imgExt}`;
       if (aiMarkOn) {
         const m = markPngAsAi(buf);
@@ -475,7 +488,7 @@ export async function buildBundleZip(params) {
     }
 
     // Handle dynamic animation / video / 3D file
-    let tokenOpts = { ...opts, genesis: genesisInBundle };
+    let tokenOpts = { ...opts, genesis: genesisInBundle, imageExt: `.${imgExt}` };
     if (media.animationPath) {
       const animBuf = readFileSync(media.animationPath);
       const animExt = extname(media.animationPath).slice(1) || "mp4";
@@ -495,12 +508,17 @@ export async function buildBundleZip(params) {
     metaFolder.file(`${displayEd}.json`, JSON.stringify(meta, null, 2) + "\n");
     includedEditions.push(ed);
     includedRecipes.push(recipe);
-    const primary = media.imagePath ? imageRecords[imageRecords.length - 1] : null;
+    const primary = media.imagePath
+      ? imageRecords[imageRecords.length - 1]
+      : media.animationPath
+        ? imageRecords[imageRecords.length - 1]
+        : null;
     if (primary?.buffer) {
       packed.push({
         edition: ed,
         filename: primary.file,
         buffer: primary.buffer,
+        isAnimationOnly: !media.imagePath && Boolean(media.animationPath),
         meta,
       });
     }
@@ -532,26 +550,36 @@ export async function buildBundleZip(params) {
     zip.file("ai-disclosure.json", JSON.stringify(aiDisclosureDoc({ marked: aiMarked.length, skipped: aiSkipped, signed: aiSigned.length, files: aiMarked, signedFiles: aiSigned }), null, 2) + "\n");
   }
 
-  // Generate CSV Manifest in ZIP root
-  const manifestCsv = exportManifestCsv(includedRecipes, traitItems, opts);
+  // Generate CSV Manifest in ZIP root with actual included extensions & genesis flag
+  const imageExtByEdition = Object.fromEntries(
+    imageRecords.map((rec) => [rec.edition, extname(rec.file) || ".png"]),
+  );
+  const manifestCsv = exportManifestCsv(includedRecipes, traitItems, {
+    ...opts,
+    genesis: genesisInBundle,
+    imageExtByEdition,
+  });
   zip.file("manifest.csv", manifestCsv);
+
+  // Supply inside embedded launchpad configs & guide must match the actually exported count
+  const effectiveArchive = { ...archive, size: includedEditions.length, recipes: includedRecipes };
 
   // Generate Launchpad deployment configuration files
   if (profileKey === "magiceden" || profileKey === "launchmynft" || format === "metaplex") {
-    const coreConfig = buildCoreCandyConfig(archive, preset, opts);
+    const coreConfig = buildCoreCandyConfig(effectiveArchive, preset, opts);
     zip.file("cm-config.json", JSON.stringify(coreConfig, null, 2) + "\n");
-    const sugarConfig = buildSugarConfig(archive, preset, opts);
+    const sugarConfig = buildSugarConfig(effectiveArchive, preset, opts);
     zip.file("sugar/config.json", JSON.stringify(sugarConfig, null, 2) + "\n");
     zip.file("sugar/LEGACY.txt", String(locale).toLowerCase().startsWith("uk")
       ? "ЗАСТАРІЛИЙ: legacy Candy Machine, не для нової колекції.\n"
       : "LEGACY: legacy Candy Machine, not for a new collection.\n");
   } else if (profileKey === "opensea" || format === "erc721") {
-    const twConfig = buildThirdwebConfig(archive, preset, opts);
+    const twConfig = buildThirdwebConfig(effectiveArchive, preset, opts);
     zip.file("thirdweb.json", JSON.stringify(twConfig, null, 2) + "\n");
   }
 
   // Generate localized step-by-step Release Guide
-  zip.file("release-guide.txt", buildReleaseGuide(locale, archive, opts));
+  zip.file("release-guide.txt", buildReleaseGuide(locale, effectiveArchive, opts));
 
   const chain = chainForProfile(profileKey, format);
   const royalties = buildRoyalties(opts);
@@ -565,14 +593,17 @@ export async function buildBundleZip(params) {
   zip.file("rarity.txt", formatRarityText(rarity, locale));
   zip.file("royalties.json", JSON.stringify(royalties, null, 2) + "\n");
 
-  const triageCount = readTriageCount(setDir);
+  const triageCount = readTriageCount(setDir, includedEditions);
+  const preflightRoyalties = opts.sellerFeeBasisPoints !== undefined
+    ? { ...royalties, sellerFeeBasisPoints: Number(opts.sellerFeeBasisPoints) }
+    : royalties;
   const preflight = runPreflight({
     locale,
     standard: format === "metaplex" ? "metaplex" : format === "ordinals" ? "ordinals" : "erc721",
     recipes: includedRecipes,
-    images: packed.map((p) => ({ edition: p.edition, filename: p.filename, buffer: p.buffer })),
+    images: packed.filter((p) => !p.isAnimationOnly).map((p) => ({ edition: p.edition, filename: p.filename, buffer: p.buffer })),
     metadata: packed.map((p) => ({ edition: p.edition, meta: p.meta })),
-    royalties,
+    royalties: preflightRoyalties,
     description: opts.description || "",
     coverPresent: Boolean(cover?.buffer),
   }, opts.env || process.env);
@@ -588,7 +619,7 @@ export async function buildBundleZip(params) {
   // Метадані беруть риси з рецептів. Якщо зором їх на кадрах не перевіряли і автор цього не підтвердив, ZIP про це каже (не блокує).
   const visibility = traitVisibility({
     triage: readTriageDoc(setDir),
-    editions: includedEditions,
+    editions: includedEditions.filter((e) => Number(e) > 0),
     ack: readVisibilityAck(setDir),
   });
   if ((visibility.status === "unchecked" || visibility.status === "partial") && !visibility.acknowledged) {
@@ -660,7 +691,8 @@ export async function buildBundleZip(params) {
   zip.file("collection.json", JSON.stringify(collection, null, 2) + "\n");
   for (const recipe of includedRecipes) {
     const doc = creationDocForEdition(setDir, recipe, marks);
-    zip.file(`creation/${recipe.edition}.json`, JSON.stringify(doc, null, 2) + "\n");
+    const displayEd = displayEdition(recipe.edition, { zeroIndexed: isZeroIndex, genesis: genesisInBundle });
+    zip.file(`creation/${displayEd}.json`, JSON.stringify(doc, null, 2) + "\n");
   }
   zip.file("README.txt", buildChainReadme(locale, collection));
 
@@ -687,12 +719,10 @@ export async function buildBundleZip(params) {
     `${String(archive?.presetId || "series").replace(/[^a-zA-Z0-9_-]/g, "")}-${set || "set"}-${Date.now().toString(36)}`;
   const file = `${id}-${format}.zip`;
   const abs = join(bundlesDir, file);
-  const content = await zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
-  writeFileSync(abs, content);
+  // Drop auxiliary references to image buffers before streaming the ZIP so GC can reclaim memory.
+  imageRecords.length = 0;
+  packed.length = 0;
+  await writeZipToFile(zip, abs);
 
   return {
     ok: true,

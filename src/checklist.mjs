@@ -3,7 +3,7 @@
  */
 import { archiveSync, describeSync } from "./archive-sync.mjs";
 import { describeVisibility, traitVisibility } from "./trait-visibility.mjs";
-import { duplicates } from "./recipes.mjs";
+import { dnaKeysFromItems, duplicates } from "./recipes.mjs";
 import { loadTraitsFromPreset, NONE } from "./traits.mjs";
 import { lintPrompts } from "./lint.mjs";
 
@@ -115,7 +115,7 @@ export function runChecklist(ctx = {}) {
   if (archive?.recipes?.length && preset) {
     let traitKeys;
     try {
-      traitKeys = loadTraitsFromPreset(preset).map((t) => t.key);
+      traitKeys = dnaKeysFromItems(loadTraitsFromPreset(preset));
     } catch {
       traitKeys = Object.keys(archive.recipes[0]?.traits || {});
     }
@@ -135,7 +135,7 @@ export function runChecklist(ctx = {}) {
   const keepEds = Object.entries(marks)
     .filter(([, v]) => v === "keep")
     .map(([k]) => Number(k))
-    .filter((n) => Number.isFinite(n));
+    .filter((n) => Number.isFinite(n) && n > 0);
   const size = archive?.size ?? archive?.recipes?.length ?? preset?.size ?? 0;
   if (keepEds.length === 0) {
     items.push(

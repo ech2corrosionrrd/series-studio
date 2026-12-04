@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { grantCredits, normalizeWallet } from "./billing.mjs";
-import { isConstraintError, nowIso, openDb } from "./db.mjs";
+import { isConstraintError, nowIso, openDb, tx } from "./db.mjs";
 import { isSolanaWallet, SOLANA_RPC_DEFAULT, resolveSolanaRpcUrl, solanaRpcHeaders } from "./wallet.mjs";
 
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -60,11 +60,11 @@ export function genesisMintSet() {
   return set;
 }
 
-/** Genesis NFTs `wallet` holds now. First RPC that answers without error wins; all fail → 0. */
-export async function walletGenesisCount(wallet, { fetchImpl } = {}) {
-  if (!isSolanaWallet(wallet)) return 0;
+/** Distinct Genesis NFT mints `wallet` holds now. First RPC that answers without error wins; all fail → []. */
+export async function walletGenesisMints(wallet, { fetchImpl } = {}) {
+  if (!isSolanaWallet(wallet)) return [];
   const mints = genesisMintSet();
-  if (!mints.size) return 0;
+  if (!mints.size) return [];
   for (const url of rpcUrls()) {
     let data;
     try {
@@ -73,15 +73,20 @@ export async function walletGenesisCount(wallet, { fetchImpl } = {}) {
       continue;
     }
     if (data?.error) continue;
-    let owned = 0;
+    const owned = new Set();
     for (const r of data?.result?.value || []) {
       const info = r?.account?.data?.parsed?.info;
       const amt = info?.tokenAmount;
-      if (amt && amt.decimals === 0 && amt.amount === "1" && mints.has(info.mint)) owned += 1;
+      if (amt && amt.decimals === 0 && amt.amount === "1" && mints.has(info.mint)) owned.add(info.mint);
     }
-    return owned;
+    return [...owned];
   }
-  return 0;
+  return [];
+}
+
+/** Genesis NFTs `wallet` holds now. First RPC that answers without error wins; all fail → 0. */
+export async function walletGenesisCount(wallet, { fetchImpl } = {}) {
+  return (await walletGenesisMints(wallet, { fetchImpl })).length;
 }
 
 export const currentPeriod = () => (cfg().period === "monthly" ? new Date().toISOString().slice(0, 7) : "once");
@@ -97,40 +102,57 @@ function excluded(wallet) {
   return list.some((w) => { try { return normalizeWallet(w) === wallet; } catch { return w === wallet; } });
 }
 
+function filterUnclaimedMints(db, heldMints, period) {
+  if (!heldMints.length) return [];
+  const check = db.prepare("SELECT 1 FROM holder_mint_grants WHERE mint_address = ? AND period = ?");
+  return heldMints.filter((m) => !check.get(m, period));
+}
+
 export async function eligibility(wallet, { db = openDb(), fetchImpl } = {}) {
   const w = normalizeWallet(wallet);
   const period = currentPeriod();
   if (excluded(w)) return { is_solana: isSolanaWallet(w), holds: false, count: 0, period, already: false, claimable_credits: 0, excluded: true };
   if (!isSolanaWallet(w)) return { is_solana: false, holds: false, count: 0, period, already: false, claimable_credits: 0, excluded: false };
-  const count = await walletGenesisCount(w, { fetchImpl });
-  const already = !!db.prepare("SELECT 1 FROM holder_grants WHERE wallet_address = ? AND period = ?").get(w, period);
-  return { is_solana: true, holds: count > 0, count, period, already, claimable_credits: already || count < 1 ? 0 : bonusAmount(count), excluded: false };
+  const held = await walletGenesisMints(w, { fetchImpl });
+  const count = held.length;
+  const alreadyWallet = !!db.prepare("SELECT 1 FROM holder_grants WHERE wallet_address = ? AND period = ?").get(w, period);
+  const unclaimed = alreadyWallet ? [] : filterUnclaimedMints(db, held, period);
+  const already = alreadyWallet || (count > 0 && unclaimed.length === 0);
+  return { is_solana: true, holds: count > 0, count, period, already, claimable_credits: already || unclaimed.length < 1 ? 0 : bonusAmount(unclaimed.length), excluded: false };
 }
 
-/** Verify holding → reserve (PK) → grant; reservation rolled back if the grant fails. */
+/** Verify holding → reserve wallet & mint PKs atomically → grant. One Genesis NFT can claim only once per period across all wallets. */
 export async function claim(wallet, { db = openDb(), fetchImpl } = {}) {
   const w = normalizeWallet(wallet);
   const period = currentPeriod();
   if (excluded(w)) return { granted: false, reason: "team_excluded", period };
   if (!isSolanaWallet(w)) return { granted: false, reason: "not_solana", period };
-  const count = await walletGenesisCount(w, { fetchImpl });
+  const held = await walletGenesisMints(w, { fetchImpl });
+  const count = held.length;
   if (count < 1) return { granted: false, reason: "not_holder", period };
-  const credits = bonusAmount(count);
-  const total = Number(db.prepare("SELECT COALESCE(SUM(credits), 0) AS n FROM holder_grants").get().n);
-  if (total + credits > cfg().budget) return { granted: false, reason: "budget_exhausted", period };
-  try {
-    db.prepare("INSERT INTO holder_grants (wallet_address, period, nft_count, credits, granted_at) VALUES (?, ?, ?, ?, ?)").run(w, period, count, credits, nowIso());
-  } catch (e) {
-    if (isConstraintError(e)) return { granted: false, reason: "already", period, count };
-    throw e;
-  }
-  try {
-    const balance = grantCredits(w, credits, { note: `Genesis holder bonus ${period} (${count} NFT)`, db });
-    return { granted: true, credits, count, period, balance };
-  } catch (e) {
-    db.prepare("DELETE FROM holder_grants WHERE wallet_address = ? AND period = ?").run(w, period);
-    throw e;
-  }
+  return tx(db, () => {
+    if (db.prepare("SELECT 1 FROM holder_grants WHERE wallet_address = ? AND period = ?").get(w, period)) {
+      return { granted: false, reason: "already", period, count };
+    }
+    const unclaimed = filterUnclaimedMints(db, held, period);
+    if (!unclaimed.length) {
+      return { granted: false, reason: "already", period, count };
+    }
+    const credits = bonusAmount(unclaimed.length);
+    const total = Number(db.prepare("SELECT COALESCE(SUM(credits), 0) AS n FROM holder_grants").get().n);
+    if (total + credits > cfg().budget) return { granted: false, reason: "budget_exhausted", period };
+    const now = nowIso();
+    try {
+      db.prepare("INSERT INTO holder_grants (wallet_address, period, nft_count, credits, granted_at) VALUES (?, ?, ?, ?, ?)").run(w, period, unclaimed.length, credits, now);
+      const insMint = db.prepare("INSERT INTO holder_mint_grants (mint_address, period, wallet_address, granted_at) VALUES (?, ?, ?, ?)");
+      for (const mint of unclaimed) insMint.run(mint, period, w, now);
+    } catch (e) {
+      if (isConstraintError(e)) return { granted: false, reason: "already", period, count };
+      throw e;
+    }
+    const balance = grantCredits(w, credits, { note: `Genesis holder bonus ${period} (${unclaimed.length} NFT)`, db });
+    return { granted: true, credits, count: unclaimed.length, period, balance };
+  });
 }
 
 /** Incremental scan of Candy Machine transactions → updates genesis_mints.json. */

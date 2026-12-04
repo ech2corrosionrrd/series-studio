@@ -150,7 +150,23 @@ function recipeSeed(presetSeed, index) {
   return hashSeed(`${presetSeed}:${index}`);
 }
 
-function rollChunk(rng, items, lineIds, quotas, seen, conflictState = null, exactState = null) {
+function swapExactCard(rng, exactState, key) {
+  const bag = exactState.decks[key];
+  const cur = exactState.cursor;
+  if (!bag || cur + 1 >= bag.length) return false;
+  const currentVal = bag[cur];
+  const candidates = [];
+  for (let j = cur + 1; j < bag.length; j++) {
+    if (bag[j] !== currentVal) candidates.push(j);
+  }
+  if (!candidates.length) return false;
+  const pick = candidates[rng.int(candidates.length)];
+  bag[cur] = bag[pick];
+  bag[pick] = currentVal;
+  return true;
+}
+
+function rollChunk(rng, items, lineIds, quotas, seen, conflictState = null, exactState = null, wave = Infinity) {
   const traitKeys = dnaKeysFromItems(items);
   const regular = [];
   for (const line of lineIds) {
@@ -169,7 +185,7 @@ function rollChunk(rng, items, lineIds, quotas, seen, conflictState = null, exac
           `not enough unique combinations for line "${line}" (need ${need}, made ${made})${extra}`,
         );
       }
-      let traits = rollTraits(rng, items, line);
+      let traits = rollTraits(rng, items, line, wave);
       if (exactState) {
         traits = { ...traits };
         for (const [key, bag] of Object.entries(exactState.decks)) {
@@ -183,11 +199,19 @@ function rollChunk(rng, items, lineIds, quotas, seen, conflictState = null, exac
           if (conflictState.examples.length < 6 && hit.hits[0]) {
             conflictState.examples.push(hit.hits[0]);
           }
+          if (exactState) {
+            for (const k of Object.keys(exactState.decks)) swapExactCard(rng, exactState, k);
+          }
           continue;
         }
       }
       const key = dna(line, traits, traitKeys);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        if (exactState) {
+          for (const k of Object.keys(exactState.decks)) swapExactCard(rng, exactState, k);
+        }
+        continue;
+      }
       seen.add(key);
       if (exactState) exactState.cursor += 1;
       regular.push({ line, traits });
@@ -267,17 +291,20 @@ function assembleRecipes(preset, overrides = {}, { rejectConflicts = false, pack
   const conflictState = rejectConflicts
     ? { rules: collectConflicts(preset, pack), count: 0, examples: [] }
     : null;
-  const exactState = buildExactDecks(items, preset.size, preset.seed);
+  const exactState = supply ? null : buildExactDecks(items, preset.size, preset.seed);
   const chunks = supply
-    ? supply.map((wave) => ({
-        seed: wave.seed,
-        wave: wave.n,
-        items: rollChunk(makeRng(wave.seed), items, lineIds, wave.lines, seen, conflictState, exactState),
-      }))
+    ? supply.map((wave) => {
+        const waveExact = wave.n === 1 ? buildExactDecks(items, wave.size, wave.seed) : null;
+        return {
+          seed: wave.seed,
+          wave: wave.n,
+          items: rollChunk(makeRng(wave.seed), items, lineIds, wave.lines, seen, conflictState, waveExact, wave.n),
+        };
+      })
     : [{
         seed: preset.seed,
         wave: null,
-        items: rollChunk(makeRng(preset.seed), items, lineIds, lineQuotas(preset, lineIds), seen, conflictState, exactState),
+        items: rollChunk(makeRng(preset.seed), items, lineIds, lineQuotas(preset, lineIds), seen, conflictState, exactState, Infinity),
       }];
 
   const out = [];
@@ -321,7 +348,7 @@ function assembleRecipes(preset, overrides = {}, { rejectConflicts = false, pack
  * @param {object} [overrides] — { items?: { [index]: { traits?, note? } } }
  */
 export function buildRecipes(preset, overrides = {}) {
-  return assembleRecipes(preset, overrides, { rejectConflicts: false }).recipes;
+  return assembleRecipes(preset, overrides, { rejectConflicts: true }).recipes;
 }
 
 /**

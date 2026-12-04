@@ -118,7 +118,7 @@
 | GET | `/api/export/manifest.csv` | експорт CSV маніфесту для гуртового імпорту (`?archive=&profile=&zeroIndexed=`) |
 | GET | `/api/export/showcase.html` | завантаження автономного HTML візуального пруфу та оцінки рідкості |
 | GET | `/api/release/portals` | отримання посилань на лаунчпади та покрокових порад (`?profile=&archive=`) |
-| GET | `/api/release/config` | конфіг деплою: типово `cm-config.json` (Core Candy Machine); `sugar.json` лише якщо `?legacy=1`; для EVM — `thirdweb.json` |
+| GET | `/api/release/config` | конфіг деплою за `profile`: типово `opensea` → `thirdweb.json`; для `magiceden` → `cm-config.json` (Core Candy Machine) або `sugar.json` з `?legacy=1`; для `launchmynft` → `sugar.json`; для `ordinalsbot` → `ordinals.json` |
 | POST | `/api/preflight` | перевірка архіву перед ZIP: помилки блокують, попередження ні |
 | POST | `/api/deploy-kit` | ZIP набору деплою. `chain` типово `solana` (Core). `solana-legacy` або `legacy: true` — застарілий Sugar. Поля `holderModel` (як `licence` вище) і `holderCap` обирають чернетку для `HOLDER-LICENCE.txt`; власний текст `holderLicence` має перевагу. Поле `rehearsal` (`devnet` типово, `skip`) лише змінює інструкцію в наборі: при `skip` вона має один розділ для основної мережі, нічого не блокується. Поле `allowlist` (текст, один адрес Solana на рядок) пише `allowlist.json` з merkle root; невалідна адреса — 400. Тіло з приватним ключем — 400 `secrets` |
 | GET | `/api/layers/status` | Що лежить у теці шарів гаманця (`layers/`): `{ exists, files, bytes, keys: [{ key, count }], coverage, limits }`. З `?preset=<файл пресету>` (для Конструктора, ще до збирання рецептів) або `?archive=<файл>` додає `coverage` `{ expected, present, missing[≤40], missingCount }`: скільки значень рис серії мають PNG (значення `None` файлу не потребує). |
@@ -128,7 +128,7 @@
 | POST | `/api/traits/from-layers` | Таблиця рис із теки шарів гаманця (`<риса>/<значення>.png`, вага після `#`: `Cap#20.png`, без неї 10; файл з іншою назвою, ніж значення, дістає `layer`). Тіло: `items` (таблиця з редактора, необов'язково), `replace` (`true`: таблиця стає тим, що є в шарах, риси й варіанти без шару прибираються, введені ваги й описи тих, що мають шар, лишаються). Без `replace` додає нове, нічого не видаляє, а варіанти без шару лише перелічує. Відповідь: `{ ok, items, traitsAdded, optionsAdded, optionsUpdated, traitsRemoved, optionsRemoved, withoutLayers, withoutLayersCount, skipped, skippedCount }`. Нічого не зберігає. Шарів немає → 400 `no_layers`. |
 | POST | `/api/traits/from-csv` | Те саме з CSV (`csv`, колонки `trait,value,weight,prompt,exact,layer,backdrop` (`backdrop` — `#rrggbb`), роздільник `,` `;` або табуляція). Строго: будь-який хибний рядок → 400 із номером (`errors`, `errorCount`), у редактор нічого не потрапляє. CSV оновлює вагу й опис наявних варіантів. До 1 000 000 символів і 5000 рядків. |
 | POST | `/api/traits/to-csv` | Таблиця рис (`items`) у CSV (UTF-8 з BOM, `{ ok, csv }`); клітинки, що починаються з `=`, `+`, `@`, позначаються лапкою проти формул у таблицях. |
-| POST | `/api/compose` | (ціна за кадр, стадія `compose`: до старту перевіряється, що гаманець може заплатити за всі кадри, інакше `402`; списується за кадри, складені насправді, без продовжених і без перегляду одного кадру; у відповіді `charged`) (`resume`, типово `true`, повне складання з бази й гібрид: кадри, які вже склав попередній запуск із тією самою базою, шарами й рецептом і файл яких не змінено, не складаються знову; у відповіді `resumed`) (перед стартом оцінює місце: усі кадри × розмір кадру проти вільного диска гаманця, нестача → `413 disk_quota` з «потрібно ≈ X МБ, вільно Y МБ») Складає PNG-шари архіву в `out/layers` **у воркер-потоці** (сервер не блокується на хвилини, `/health` відповідає). З `Accept: text/event-stream` відповідь це потік подій `start {total}`, `progress {done,total}` на кожен кадр і `done {…}` або `error {error, code}`; закриття з'єднання (кнопка «Зупинити») зупиняє між кадрами й лишає складене (`stopped: true`, `total` у підсумку). Без заголовка відповідь та сама JSON, що й раніше. Один проєкт складається по одному разу (`409 compose_busy`), на сервері не більш як 2 складання разом (`503 compose_capacity`). Тіло: `archive` (або `file`), необов’язково `layers` (тека всередині проєкту; типово тека шарів гаманця, куди кладе `/api/layers/upload`), `base` (ім’я файлу в `input/`), `limit`. Промпти не змінюються. Кредити не списуються. Немає рис, теки шарів чи базової картинки — 400. **Гібрид:** `over` (назва набору в `out/`) замість бази накладає шари поверх кадрів цього набору й пише новий набір `out/<набір>-layers`; необов'язково `only` (масив ключів рис, які фарбувати). Фарбуються лише риси, для яких є файл шару. Відповідь: `mode: "overlay"`, `count`, `painted`, `unpainted`, `aligned`, `alignSkipped` (скільки кадрів підігнано під базу за `layerAlign` і скільки лишилось без підгонки), `missingFrames` (до 20), `missingFramesCount`, `dir`, `set`. Якщо хоч одна риса має `layerAlign`, у гібриді база береться з `base` (ім’я файлу в `input/`) або з поточної базової картинки серії. Немає набору — 404. **Перегляд одного кадру:** `preview` (номер видання) складає лише це видання в пам'яті (з `over` чи з базою) і повертає `mode: "preview"`, `edition`, `layers`, `skipped`, `align` (`{ dx, dy, scale, score }`, `{ skipped: "<причина>" }` або `null`, коли жодна риса не просила підгонки), `sha256`, `png` (data URL). Нічого не пишеться на диск, кредити не списуються; кадр побайтово збігається з тим, що дасть повне складання. Немає видання чи кадру в наборі — 404, некоректний номер — 400 |
+| POST | `/api/compose` | (ціна за кадр, стадія `compose`: до старту перевіряється, що гаманець може заплатити за всі кадри, інакше `402`; резервується заздалегідь і повертається невикористаний залишок за пропущені/продовжені кадри; перегляд одного кадру безкоштовний; у відповіді `charged`) (`resume`, типово `true`, повне складання з бази й гібрид: кадри, які вже склав попередній запуск із тією самою базою, шарами й рецептом і файл яких не змінено, не складаються знову; у відповіді `resumed`) (перед стартом оцінює місце: усі кадри × розмір кадру проти вільного диска гаманця, нестача → `413 disk_quota` з «потрібно ≈ X МБ, вільно Y МБ») Складає PNG-шари архіву в `out/layers` **у воркер-потоці** (сервер не блокується на хвилини, `/health` відповідає). З `Accept: text/event-stream` відповідь це потік подій `start {total}`, `progress {done,total}` на кожен кадр і `done {…}` або `error {error, code}`; закриття з'єднання (кнопка «Зупинити») зупиняє між кадрами й лишає складене (`stopped: true`, `total` у підсумку). Без заголовка відповідь та сама JSON, що й раніше. Один проєкт складається по одному разу (`409 compose_busy`), на сервері не більш як 2 складання разом (`503 compose_capacity`). Тіло: `archive` (або `file`), необов’язково `layers` (тека всередині проєкту; типово тека шарів гаманця, куди кладе `/api/layers/upload`), `base` (ім’я файлу в `input/`), `limit`. Промпти не змінюються. Немає рис, теки шарів чи базової картинки — 400. **Гібрид:** `over` (назва набору в `out/`) замість бази накладає шари поверх кадрів цього набору й пише новий набір `out/<набір>-layers`; необов'язково `only` (масив ключів рис, які фарбувати). Фарбуються лише риси, для яких є файл шару. Відповідь: `mode: "overlay"`, `count`, `painted`, `unpainted`, `aligned`, `alignSkipped` (скільки кадрів підігнано під базу за `layerAlign` і скільки лишилось без підгонки), `missingFrames` (до 20), `missingFramesCount`, `dir`, `set`. Якщо хоч одна риса має `layerAlign`, у гібриді база береться з `base` (ім’я файлу в `input/`) або з поточної базової картинки серії. Немає набору — 404. **Перегляд одного кадру:** `preview` (номер видання) складає лише це видання в пам'яті (з `over` чи з базою) і повертає `mode: "preview"`, `edition`, `layers`, `skipped`, `align` (`{ dx, dy, scale, score }`, `{ skipped: "<причина>" }` або `null`, коли жодна риса не просила підгонки), `sha256`, `png` (data URL). Нічого не пишеться на диск, кредити не списуються; кадр побайтово збігається з тим, що дасть повне складання. Немає видання чи кадру в наборі — 404, некоректний номер — 400 |
 | GET | `/api/launch-advisor?chain=&locale=` | офлайн-порадник. Creator Hub лише для `solana`. Біржових цін немає. Необов'язково `licence` (`statement` типово, `personal`, `commercial`, `commercial_cap`, `cc0`), `name`, `creator`, `cap`: тоді `holderTemplate` — чернетка ліцензії власника цієї моделі; `licenceModels` — перелік моделей |
 | POST | `/api/marketplace-kit` | ZIP набору маркетплейсу. Solana: Magic Eden і Tensor. EVM: OpenSea. Bitcoin: Ordinals, без Magic Eden |
 
@@ -148,8 +148,8 @@
 | GET | `/api/spend` | `{ capUsd, spentTodayUsd, byEngine }` з `out/render-log.jsonl` (local) або `data/render-log.jsonl` (public) |
 
 Перегенерація (`force`) і `series render` більше не перезаписують `<N>.png`: попередня картинка переходить у `versions/`.
-Видалення базових картинок, паків трейтів, перезапис пілотів, primary і кадрів Відбору — через кошик. Кадр, прибраний із набору (`/api/set/drop`), у кошик не їде: файл лишається у `versions/`, тож галерея, експорт і завантаження його не бачать, доки його не зроблять поточним. `GET /api/set` віддає такі кадри в `shelved`. Набір лишається в `GET /api/sets`, навіть якщо поточних картинок уже немає (`marks.json` або `versions/`).
-Платні виклики пишуться в `out/render-log.jsonl` (local) або `data/render-log.jsonl` (public); `SERIES_SPEND_CAP_USD` блокує запуск понад денну межу (400, `code: "spend_cap"`).
+Видалення проєктів, базових картинок, шарів, паків трейтів і перезапис primary — через кошик. У Відборі видалення кадру (`POST /api/set/delete`) і видалення непоточної версії (`POST /api/versions/drop`) стирають файли назавжди (без кошика). Кадр, прибраний із набору (`POST /api/set/drop`), у кошик не їде: файл лишається у `versions/`, тож галерея, експорт і завантаження його не бачать, доки його не зроблять поточним. `GET /api/set` віддає такі кадри в `shelved`. Набір лишається в `GET /api/sets`, навіть якщо поточних картинок уже немає (`marks.json` або `versions/`).
+Платні виклики пишуться в `out/render-log.jsonl` (local) або `data/render-log.jsonl` (public); `SERIES_SPEND_CAP_USD` блокує запуск понад денну межу: у `local`-режимі повертає `400` (`code: "spend_cap"`), у `public`-режимі — `503` (`code: "capacity"`).
 Batch зупиняється після `SERIES_MAX_CONSECUTIVE_FAILURES` (5) помилок поспіль (`stopped` у відповіді).
 
 ## Credits / Local GPU / Admin economy (`SERIES_MODE=public`)
@@ -209,15 +209,31 @@ Batch зупиняється після `SERIES_MAX_CONSECUTIVE_FAILURES` (5) п
 
 ## CLI (не HTTP)
 
-`bin/series.mjs`:
-- `validate <preset.json>`
-- `build <preset.json> [-o archive.json]`
-- `diff-seed <preset.json>`
+`bin/series.mjs` (усі 25 команд):
+- `validate <preset.json>` — перевірка схеми та семантики пресету
+- `build <preset.json> [-o archive.json]` — детермінована збірка архіву рецептів
+- `diff-seed <preset.json>` — перевірка відтворюваності DNA для того самого зерна
+- `render <preset.json> [options]` — автономний пакетний рендер
+- `compose <archive.json> --layers <dir> [options]` — складання PNG-шарів (повне, гібрид `--over`, перегляд `--preview`)
+- `triage <set-dir> [options]` — автоматичний аудит і оцінка якості зображень
+- `upscale <set-dir> [options]` — збільшення роздільної здатності кадрів (`sharp`)
+- `repair-png <set-dir> [--dry-run]` — виправлення не-PNG файлів, збережених під `.png`
+- `c2pa <set-dir> --cert <pem> --key <pem>` — локальне підписання C2PA
+- `provenance <set-dir> [-o provenance.json] [--verify]` — обчислення та перевірка хешу походження
+- `dataset <archive.json> --images <set-dir> [options]` — експорт ZIP LoRA-датасету
 - `showcase <archive.json> [options]` — генерація автономного HTML Showcase & Rarity Scorecard
 - `manifest <archive.json> [options]` — генерація стандартизованого CSV маніфесту
-- `release-config <archive.json> [options]` — експорт конфіга деплою (`cm-config.json`; `--legacy` пише Sugar; EVM лишається `thirdweb.json`)
-- `render <preset.json> [options]` — автономний пакетний рендер
-- `triage <set-dir> [options]` — автоматичний аудит та оцінка якості зображень
-- `pin <set-dir> [options]` — завантаження зображень в Arweave (Irys)
+- `release-config <archive.json> [options]` — експорт конфіга деплою (`cm-config.json`; `--legacy` пише Sugar; EVM — `thirdweb.json`)
+- `release-init <archive.json> -o release.json [options]` — створення паспорта випуску `release.json`
+- `upload <bundle-dir> --keypair <file> [--devnet]` — відновлюване завантаження набору деплою в Arweave (Irys)
+- `pin <set-dir> [options]` — швидке завантаження набору в Arweave (Irys)
+- `hidden <bundle-dir> --uri <url>` — хеш прихованих метаданих Core Candy Machine (`hidden-settings.json`, `reveal-data.json`)
+- `guards <release.json> [options]` — генерація конфіга Candy Guard і merkle-доказів allowlist
+- `mint <release.json> --keypair <file>` — локальний мінт Core Candy Guard (з підтримкою allowlist `route` + `mintV1`)
+- `reveal <bundle-dir> --keypair <file>` — локальне розкриття `UpdateV1` для асетів із `mints.json`
+- `verify <release.json> [--rpc <url>]` — read-only звірка задеплоєної Candy Machine (Core / v3) з `release.json`
+- `doctor [--release --keypair <file>]` — діагностика середовища й готовності до випуску
+- `engines` — перелік підтримуваних рушіїв, цін і статусу ключів
+- `notify <message>` — тестове сповіщення в Telegram
 
 Див.: [STUDIO-UI.md](./STUDIO-UI.md) · [EXPORT.md](./EXPORT.md) · [STAGES.md](./STAGES.md) · [ECONOMY.md](./ECONOMY.md)

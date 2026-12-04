@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import {
+  ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
@@ -467,17 +468,46 @@ export function compileInstruction(ix) {
   });
 }
 
-export async function sendInstructions({ instructions, signers, rpcUrl, feePayer, sendImpl }) {
-  const tx = new Transaction();
-  for (const ix of instructions) tx.add(compileInstruction(ix));
-  const payer = feePayer || signers[0].publicKey;
-  tx.feePayer = payer instanceof PublicKey ? payer : new PublicKey(pubkeyOf(payer));
-  if (sendImpl) return sendImpl({ transaction: tx, signers, rpcUrl });
+function isTransientRpcError(err) {
+  const msg = String(err?.message || err || "");
+  return /\b(429|502|503|504)\b|rate.?limit|timeout|ETIMEDOUT|ECONNRESET|blockhash not found/i.test(msg);
+}
+
+export async function sendInstructions({
+  instructions,
+  signers,
+  rpcUrl,
+  feePayer,
+  priorityFeeMicroLamports,
+  retries = 3,
+  retryDelayMs = 600,
+  sendImpl,
+}) {
+  const buildTx = () => {
+    const tx = new Transaction();
+    if (Number.isFinite(priorityFeeMicroLamports) && priorityFeeMicroLamports > 0) {
+      tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: Math.round(priorityFeeMicroLamports) }));
+    }
+    for (const ix of instructions) tx.add(compileInstruction(ix));
+    const payer = feePayer || signers[0].publicKey;
+    tx.feePayer = payer instanceof PublicKey ? payer : new PublicKey(pubkeyOf(payer));
+    return tx;
+  };
+  if (sendImpl) return sendImpl({ transaction: buildTx(), signers, rpcUrl });
   const connection = new Connection(rpcUrl, "confirmed");
-  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-  tx.recentBlockhash = blockhash;
-  tx.lastValidBlockHeight = lastValidBlockHeight;
-  return sendAndConfirmTransaction(connection, tx, signers, { commitment: "confirmed" });
+  const attempts = Math.max(1, Number(retries) || 1);
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const tx = buildTx();
+      return await sendAndConfirmTransaction(connection, tx, signers, { commitment: "confirmed" });
+    } catch (e) {
+      lastErr = e;
+      if (!isTransientRpcError(e) || i === attempts - 1) throw e;
+      if (retryDelayMs > 0) await new Promise((r) => setTimeout(r, retryDelayMs * 2 ** i));
+    }
+  }
+  throw lastErr;
 }
 
 export async function readMintState(release, { rpcUrl, fetchFn } = {}) {

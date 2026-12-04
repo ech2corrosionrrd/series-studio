@@ -7,6 +7,14 @@ import { join } from "node:path";
 import { writeJsonAtomic } from "../../src/fs-safe.mjs";
 import { httpError, readBody, send as sendResponse } from "../http.mjs";
 
+const safeDecode = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    throw httpError(400, "invalid URL encoding");
+  }
+};
+
 export async function handlePresetRoutes(ctx) {
   const { req, res, url, pathname, P, admitNewProject, checkPreset, commitNewProject, guardProjectOverwrite, listPresets, listTemplates, listTraitPacks, loadPresetByFile, loadTemplateById, loadTraitPackById, presetRev, summarizeTraitPack, toTrash } = ctx;
   const send = (...a) => {
@@ -28,7 +36,7 @@ export async function handlePresetRoutes(ctx) {
   }
 
   if (pathname.startsWith("/api/templates/") && req.method === "GET") {
-    const id = decodeURIComponent(pathname.slice("/api/templates/".length));
+    const id = safeDecode(pathname.slice("/api/templates/".length));
     const { preset } = loadTemplateById(id);
     return send(res, 200, { preset });
   }
@@ -39,7 +47,7 @@ export async function handlePresetRoutes(ctx) {
   }
 
   if (pathname.startsWith("/api/trait-packs/") && req.method === "GET") {
-    const id = decodeURIComponent(pathname.slice("/api/trait-packs/".length));
+    const id = safeDecode(pathname.slice("/api/trait-packs/".length));
     const { pack, summary, file } = loadTraitPackById(id);
     return send(res, 200, { file, summary, pack });
   }
@@ -78,7 +86,7 @@ export async function handlePresetRoutes(ctx) {
   }
 
   if (pathname.startsWith("/api/trait-packs/") && req.method === "DELETE") {
-    const id = decodeURIComponent(pathname.slice("/api/trait-packs/".length)).replace(/[^a-zA-Z0-9_-]/g, "");
+    const id = safeDecode(pathname.slice("/api/trait-packs/".length)).replace(/[^a-zA-Z0-9_-]/g, "");
     const filePath = join(P().traits, `${id}.json`);
     if (!existsSync(filePath)) return send(res, 404, { error: `trait pack not found: ${id}` });
     const trashed = toTrash([filePath], `trait pack ${id} deleted`);

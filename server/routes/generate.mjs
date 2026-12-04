@@ -33,7 +33,7 @@ export async function handleGenerateRoutes(ctx) {
     const { archive, file: archiveFile } = loadArchiveFile(file);
     const strength = clampStrength(body.strength);
     const engineWanted = body.engine || "kontext";
-    const set = setDirName(engineWanted, strength);
+    const set = (body.setDir ? safeSetName(body.setDir) : null) || setDirName(engineWanted, strength);
     const sel = resolveGenerateSelection(archive, body, set);
     const unit = ENGINES[engineWanted]?.costUsd ?? ENGINES.kontext?.costUsd ?? 0.04;
     const cost = Math.round(sel.editions.length * unit * 1000) / 1000;
@@ -112,7 +112,7 @@ export async function handleGenerateRoutes(ctx) {
       }
       const eng = getEngine(engineName);
       const licenseNotice = licenseForBody(engineName, body);
-      if (blockLicenseCharge(res, licenseNotice, body)) return;
+      if (blockLicenseCharge(res, licenseNotice, body)) return true;
       const image = readFileSync(join(P().input, primary.file));
       const mime = mimeOf(primary.file);
       const str = clampStrength(body.strength);
@@ -161,7 +161,7 @@ export async function handleGenerateRoutes(ctx) {
     const strength = clampStrength(body.strength);
     const engineWanted = body.engine || "kontext";
     const licenseNotice = licenseForBody(engineWanted, body);
-    if (blockLicenseCharge(res, licenseNotice, body)) return;
+    if (blockLicenseCharge(res, licenseNotice, body)) return true;
     const engineName = pickAvailableEngine(engineWanted, process.env, ENGINES, { exact: true });
     if (!engineName) {
       throw httpError(400, `Engine unavailable for edit: ${engineWanted}`, {
@@ -169,7 +169,7 @@ export async function handleGenerateRoutes(ctx) {
         requestedEngine: engineWanted,
       });
     }
-    const set = setDirName(engineWanted, strength);
+    const set = (body.setDir ? safeSetName(body.setDir) : null) || setDirName(engineWanted, strength);
     const sel = resolveGenerateSelection(archive, body, set);
     if (!sel.editions.length) {
       // Do not open SSE. A finished JSON body is the whole reply; the panel
@@ -329,7 +329,7 @@ export async function handleGenerateRoutes(ctx) {
         if (!res.writableEnded) {
           try { res.end(); } catch { /* client already gone */ }
         }
-        return;
+        return true;
       }
       throw e;
     }
@@ -368,7 +368,7 @@ export async function handleGenerateRoutes(ctx) {
       if (!res.writableEnded) {
         try { res.end(); } catch { /* client already gone */ }
       }
-      return;
+      return true;
     }
 
     return send(res, 200, finalPayload);

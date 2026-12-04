@@ -105,8 +105,10 @@ test("claim: grants once, then 'already'; refusals for non-holder, EVM, excluded
 
   process.env.GENESIS_BONUS_BUDGET = "10";
   try {
+    const MINT_C = "MintC333333333333333333333333333333333333333";
+    writeMints([MINT_A, MINT_B, MINT_C]);
     const third = "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1";
-    assert.equal((await holders.claim(third, { db, fetchImpl: two })).reason, "budget_exhausted");
+    assert.equal((await holders.claim(third, { db, fetchImpl: rpc({ value: [account(MINT_C)] }) })).reason, "budget_exhausted");
   } finally {
     delete process.env.GENESIS_BONUS_BUDGET;
   }

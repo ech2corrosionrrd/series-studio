@@ -109,6 +109,8 @@ export async function loadGalleryDir2(dir2) {
 /** Quality and triage results belong to one set: never show or apply them on another set. */
 function resetSetScopedPanels() {
   state.galleryTriage = {};
+  state.galleryDupeEditions = new Set();
+  state.gallerySimilarity = {};
   const out = $("v-quality-out");
   if (out) {
     out.hidden = true;
@@ -120,7 +122,10 @@ function resetSetScopedPanels() {
   if (applyBtn) applyBtn.style.display = "none";
 }
 
+let galleryLoadSeq = 0;
+
 export async function loadGalleryDir(dir) {
+  const mySeq = ++galleryLoadSeq;
   // state.galleryDir is already the new value when the selector changes, so remember which set the panels belong to.
   if (dir !== state.panelsDir) {
     resetSetScopedPanels();
@@ -144,6 +149,7 @@ export async function loadGalleryDir(dir) {
   }
   try {
     const data = await api(`/api/set?dir=${encodeURIComponent(dir)}`);
+    if (mySeq !== galleryLoadSeq) return;
     state.galleryDir = data.dir;
     state.galleryImages = data.images || [];
     state.galleryMarks = data.marks || {};
@@ -151,8 +157,10 @@ export async function loadGalleryDir(dir) {
     state.galleryLineage = data.lineage || null;
     paintLineage();
     await loadGalleryDir2($("v-dir2")?.value || state.galleryDir2);
+    if (mySeq !== galleryLoadSeq) return;
     renderGallery();
   } catch (e) {
+    if (mySeq !== galleryLoadSeq) return;
     if (empty) {
       empty.hidden = false;
       empty.textContent = e.message;
@@ -253,14 +261,15 @@ export function renderGallery() {
     if (triage) {
       const bg = triage.verdict === "keep" ? "#10b981" : triage.verdict === "redo" ? "#ef4444" : "#f59e0b";
       const tooltip = escapeHtml(`${triage.reason}\n${t("gallery.triage.issues", { list: (triage.issues || []).join(", ") })}`);
-      triageBadge = `<span class="triage-badge" title="${tooltip}" style="cursor:help; margin-left:6px; font-size:10px; padding:2px 6px; border-radius:8px; font-weight:bold; background:${bg}; color:#fff">${triage.score}/10 ${triage.verdict.toUpperCase()}</span>`;
+      triageBadge = `<span class="triage-badge" title="${tooltip}" style="cursor:help; margin-left:6px; font-size:10px; padding:2px 6px; border-radius:8px; font-weight:bold; background:${bg}; color:#fff">${escapeHtml(String(triage.score))}/10 ${escapeHtml(String(triage.verdict || "").toUpperCase())}</span>`;
     }
 
     if (comparing) {
+      const isGenesis = Number(row.edition) === 0;
       tile.innerHTML = `
         <div class="imgs">${sideHtml(row.a, dir)}${sideHtml(row.b, dir2)}</div>
-        <div class="meta"><b>#${row.edition}</b>${triageBadge}</div>
-        ${frameActionButtons(Boolean(row.a))}`;
+        <div class="meta">${isGenesis ? `<b>${t("gallery.genesis.label")}</b>` : `<b>#${row.edition}</b>`}${triageBadge}</div>
+        ${isGenesis ? `<div class="btns"><span class="muted small">${t("gallery.genesis.note")}</span></div>` : frameActionButtons(Boolean(row.a))}`;
       tile.querySelectorAll("img").forEach((el) => {
         el.addEventListener("click", () => openLightbox(el.dataset.url || el.src));
       });

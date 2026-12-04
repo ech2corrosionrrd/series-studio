@@ -57,9 +57,10 @@ export function pngDimensions(buf) {
 
 /**
  * Resize a PNG to exact pixel size (nearest neighbour).
+ * Pass `{ fit: "cover" }` to preserve aspect ratio with center-crop instead of stretching.
  * @returns {{ ok: true, buffer: Buffer, width: number, height: number, source: { width: number, height: number } } | { ok: false, reason: string }}
  */
-export function resizePng(buf, width, height) {
+export function resizePng(buf, width, height, { fit = "fill" } = {}) {
   const w = Number(width);
   const h = Number(height);
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 4096 || h > 4096) {
@@ -74,11 +75,26 @@ export function resizePng(buf, width, height) {
   const src = decoded.rgba;
   const sw = decoded.width;
   const sh = decoded.height;
+  let cropX = 0;
+  let cropY = 0;
+  let cropW = sw;
+  let cropH = sh;
+  if (fit === "cover") {
+    const srcRatio = sw / sh;
+    const dstRatio = w / h;
+    if (srcRatio > dstRatio) {
+      cropW = Math.max(1, Math.round(sh * dstRatio));
+      cropX = Math.floor((sw - cropW) / 2);
+    } else if (srcRatio < dstRatio) {
+      cropH = Math.max(1, Math.round(sw / dstRatio));
+      cropY = Math.floor((sh - cropH) / 2);
+    }
+  }
   const out = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
-    const sy = Math.min(sh - 1, Math.floor((y + 0.5) * sh / h));
+    const sy = Math.min(sh - 1, cropY + Math.floor(((y + 0.5) * cropH) / h));
     for (let x = 0; x < w; x++) {
-      const sx = Math.min(sw - 1, Math.floor((x + 0.5) * sw / w));
+      const sx = Math.min(sw - 1, cropX + Math.floor(((x + 0.5) * cropW) / w));
       const si = (sy * sw + sx) * 4;
       const di = (y * w + x) * 4;
       out[di] = src[si];

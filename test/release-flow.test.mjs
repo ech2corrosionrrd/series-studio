@@ -130,13 +130,15 @@ describe("bundle upload", () => {
       /network down/,
     );
     const cache1 = JSON.parse(readFileSync(join(root, "cache.json"), "utf8"));
-    assert.deepEqual(Object.keys(cache1.items).sort(), ["-1", "0"]);
+    // Items -1 and 0 finished completely; item 1 saved its already-uploaded image_link so resume does not double-pay for the PNG.
+    assert.deepEqual(Object.keys(cache1.items).sort(), ["-1", "0", "1"]);
+    assert.ok(cache1.items["1"].image_link && !cache1.items["1"].metadata_link);
 
     const second = mockUploader();
     const res = await uploadBundle({ bundleDir: root, key: new Uint8Array(64), createUploader: second.create });
     assert.equal(res.alreadyUploaded, 2);
     assert.equal(res.uploadedNow, 2);
-    assert.equal(second.calls.upload.length, 4);
+    assert.equal(second.calls.upload.length, 3, "reuses item 1 image_link instead of re-uploading it");
     const cache = JSON.parse(readFileSync(join(root, "cache.json"), "utf8"));
     assert.deepEqual(Object.keys(cache.items).sort(), ["-1", "0", "1", "2"]);
     assert.match(cache.items["1"].image_link, /^https:\/\/gateway\.irys\.xyz\/tx\d+\?ext=png$/);

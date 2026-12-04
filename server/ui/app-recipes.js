@@ -333,7 +333,10 @@ export function setupRecipes() {
     try {
       const file = $("r-preset")?.value;
       const data = await api("/api/diff-seed", { method: "POST", body: JSON.stringify({ file }) });
-      alert(JSON.stringify(data, null, 2));
+      const summary = data && typeof data === "object"
+        ? Object.entries(data).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")
+        : String(data);
+      showToast(summary.slice(0, 240));
     } catch (e) {
       showToast(e.message);
     }
@@ -352,6 +355,7 @@ export function setupRecipes() {
           seed: $("r-wave-seed")?.value || "",
         }),
       });
+      if (data.rev) rememberRev(data.file || file, data.rev);
       if (data.preset) {
         state.draftFull = data.preset;
         fillOverview(data.preset);
@@ -386,7 +390,8 @@ export function setupRecipes() {
         traits,
         note: $("r-ed-note")?.value || "",
       };
-      await api("/api/recipe", { method: "POST", body: JSON.stringify(body) });
+      const saved = await api("/api/recipe", { method: "POST", body: JSON.stringify(body) });
+      if (saved?.rev && saved?.presetFile) rememberRev(saved.presetFile, saved.rev);
       await loadRecipesArchive(state.archiveFile);
       openRecipeEditor(state.editingIndex);
       setMessage($("r-ed-msg"), { key: "recipes.saved" });
@@ -404,7 +409,7 @@ export function setupRecipes() {
       $("r-ed-fields")?.querySelectorAll("input[data-k]")?.forEach((inp) => {
         traits[inp.dataset.k] = inp.value;
       });
-      await api("/api/recipe", {
+      const savedRedo = await api("/api/recipe", {
         method: "POST",
         body: JSON.stringify({
           file: state.archiveFile,
@@ -413,6 +418,7 @@ export function setupRecipes() {
           note: $("r-ed-note")?.value || "",
         }),
       });
+      if (savedRedo?.rev && savedRedo?.presetFile) rememberRev(savedRedo.presetFile, savedRedo.rev);
       await loadRecipesArchive(state.archiveFile);
       const only = document.querySelector('input[name="g-sel"][value="only"]');
       if (only) only.checked = true;
@@ -429,7 +435,7 @@ export function setupRecipes() {
   $("r-ed-reset")?.addEventListener("click", async () => {
     try {
       if (state.editingIndex == null) return;
-      await api("/api/recipe", {
+      const resetRes = await api("/api/recipe", {
         method: "POST",
         body: JSON.stringify({
           file: state.archiveFile,
@@ -437,6 +443,7 @@ export function setupRecipes() {
           reset: true,
         }),
       });
+      if (resetRes?.rev && resetRes?.presetFile) rememberRev(resetRes.presetFile, resetRes.rev);
       await loadRecipesArchive(state.archiveFile);
       openRecipeEditor(state.editingIndex);
       if ($("r-ed-msg")) $("r-ed-msg").textContent = t("recipes.resetOk") || "Reset";

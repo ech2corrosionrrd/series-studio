@@ -248,11 +248,30 @@ export function buildDeployKit({
   // Genesis series: edition numbers are final (base = 0, edition k = k), so the usual
   // "edition-1" shift of 0-based exports must not be applied on top of the file index.
   const genesis = hasGenesis(sorted);
+  files["archive.json"] = `${JSON.stringify({
+    presetId: archive?.presetId || preset?.id || "series",
+    presetName: name,
+    symbol,
+    description,
+    size: count,
+    genesis,
+    recipes: sorted.map((s) => ({
+      edition: Number(s.edition),
+      ...(s.recipe?.genesis ? { genesis: true } : {}),
+      ...(s.recipe?.dna ? { dna: s.recipe.dna } : {}),
+      traits: s.recipe?.traits || s.traits || {},
+    })),
+  }, null, 2)}\n`;
   sorted.forEach((item, index) => {
     const display = zeroBased ? index : Number(item.edition);
     const ext = (item.ext || "png").replace(/^\./, "");
     const recipe = item.recipe || { edition: item.edition, traits: item.traits || {} };
-    const meta = formatForLaunchpad(recipe, profile, { ...kitOpts, zeroIndexed: zeroBased, genesis }, traitItems);
+    const meta = formatForLaunchpad(
+      recipe,
+      profile,
+      { ...kitOpts, zeroIndexed: zeroBased, genesis, displayEditionOverride: zeroBased ? display : undefined, imageExt: `.${ext}` },
+      traitItems,
+    );
     if (chain === "solana") {
       files[`assets/${display}.${ext}`] = item.buffer;
       files[`assets/${display}.json`] = `${JSON.stringify(meta, null, 2)}\n`;
@@ -265,6 +284,7 @@ export function buildDeployKit({
   if (chain === "solana") {
     const cover = sorted[0];
     const coverExt = (cover?.ext || "png").replace(/^\./, "");
+    const coverMime = coverExt === "png" ? "image/png" : coverExt === "jpg" || coverExt === "jpeg" ? "image/jpeg" : `image/${coverExt}`;
     if (cover?.buffer) files[`assets/collection.${coverExt}`] = cover.buffer;
     const collectionMeta = {
       name,
@@ -274,7 +294,7 @@ export function buildDeployKit({
       seller_fee_basis_points: fee,
       attributes: [],
       properties: {
-        files: [{ uri: `collection.${coverExt}`, type: coverExt === "png" ? "image/png" : `image/${coverExt}` }],
+        files: [{ uri: `collection.${coverExt}`, type: coverMime }],
         category: "image",
         creators: creator ? [{ address: creator, share: 100 }] : [],
       },
@@ -313,7 +333,10 @@ export function buildDeployKit({
     files["thirdweb.json"] = `${JSON.stringify(tw, null, 2)}\n`;
   } else {
     const recipes = sorted.map((s) => s.recipe || { edition: s.edition, traits: {} });
-    files["manifest.csv"] = exportManifestCsv(recipes, traitItems, { ...kitOpts, genesis });
+    const imageExtByEdition = Object.fromEntries(
+      sorted.map((s) => [Number(s.edition), `.${(s.ext || "png").replace(/^\./, "")}`]),
+    );
+    files["manifest.csv"] = exportManifestCsv(recipes, traitItems, { ...kitOpts, genesis, imageExtByEdition });
   }
 
   let allowlist = null;
@@ -369,8 +392,8 @@ function hiddenSettingsNote(uk) {
       "hidden.json і hidden.png — метадані, які бачить покупець до розкриття.",
       "hash у hidden-settings.json ще порожній: посилання на метадані з'являються після завантаження.",
       "",
-      "1. series upload <ця тека> --keypair <ваш.json>",
-      "2. Завантажте hidden.json (і hidden.png) тим самим шляхом і візьміть посилання на JSON.",
+      "1. series upload <ця тека> --keypair <ваш.json> --include-hidden",
+      "2. Команда завантажить також hidden.png + hidden.json і виведе посилання Hidden JSON URI.",
       "3. series hidden <ця тека> --uri <посилання на hidden.json>",
       "   Команда читає cache.json і пише SHA-256 від JSON.stringify([{name,uri}, ...]) —",
       "   той самий хеш, що в гайді Core Candy Machine hidden settings.",
@@ -391,8 +414,8 @@ function hiddenSettingsNote(uk) {
       "hidden.json and hidden.png are what a buyer sees before the reveal.",
       "hash in hidden-settings.json is still empty: metadata links exist only after upload.",
       "",
-      "1. series upload <this folder> --keypair <yours.json>",
-      "2. Upload hidden.json (and hidden.png) the same way and copy the JSON link.",
+      "1. series upload <this folder> --keypair <yours.json> --include-hidden",
+      "2. This also uploads hidden.png + hidden.json and prints the Hidden JSON URI.",
       "3. series hidden <this folder> --uri <link of hidden.json>",
       "   The command reads cache.json and writes the SHA-256 of JSON.stringify([{name,uri}, ...]) —",
       "   the hash from the Core Candy Machine hidden-settings guide.",
@@ -553,19 +576,18 @@ function coreGuideSteps(uk) {
       "   solana config set --keypair <шлях-до-вашого-keypair.json>   # файл лишається у вас",
       "   solana airdrop 2",
       "   cd <ця тека>",
-      "   mplx cm create --wizard",
-      "   Відповідайте майстру з cm-config.json: назва, символ, sellerFeeBasisPoints, адреса творця.",
       "   Асети: assets/0.png, assets/0.json, … і assets/collection.json.",
       "   Приховане розкриття: hidden.json + hidden.png. Хеш — series hidden після series upload. Розкриття — series reveal --keypair. EVM лишається в кабінеті Thirdweb. Пароль у файл не кладіть.",
       "   Команди Lab на цьому ПК (ключ у файлі, не в майстерні):",
-      "   series release-init <архів.json> -o release.json",
-      "   series upload <ця тека> --keypair <файл>",
+      "   series release-init archive.json -o release.json",
+      "   series upload <ця тека> --keypair <файл> --devnet --include-hidden",
       "   series hidden <ця тека> --uri <посилання hidden.json>",
-      "   series guards release.json",
-      "   mplx cm create --wizard",
-      "   series verify release.json",
-      "   series mint release.json --keypair <файл>",
-      "   series reveal <ця тека> --keypair <ключ оновлення колекції>",
+      "   series guards release.json -o guard-config.json",
+      "   mplx cm create --wizard   # відповідайте з cm-config.json та guard-config.json",
+      "   # Запишіть адреси candyMachine, candyGuard і collection у release.json -> deployed",
+      "   series verify release.json --rpc https://api.devnet.solana.com",
+      "   series mint release.json --keypair <файл> --rpc https://api.devnet.solana.com",
+      "   series reveal <ця тека> --keypair <ключ оновлення колекції> --rpc https://api.devnet.solana.com",
       "   Список дозволених: група wl, allowList (merkle root з series guards або allowlist.json) і mintLimit. Доказ у транзакцію кладе series mint.",
       "   series mint збирає оплату, allowList і mintLimit. Інше правило зупиняє команду.",
       "   Перевірте колекцію на devnet-експлорері.",
@@ -573,7 +595,7 @@ function coreGuideSteps(uk) {
       "2. Mainnet — лише якщо devnet виглядає правильно",
       "   solana config set --url https://api.mainnet-beta.solana.com",
       "   Переконайтесь, що адреса творця — ваш гаманець.",
-      "   Повторіть mplx cm create --wizard (або upload / insert / validate) уже на mainnet.",
+      "   Повторіть series upload (без --devnet), series hidden, series guards, mplx cm create --wizard і series verify вже на mainnet.",
       "",
       "Роялті: ROYALTIES.txt. ProgramAllowList примусовий для програм зі списку, який заповнюєте ви. None — дорадчо.",
       "Комісію мережі (SOL) платите ви. Оцінка — у ESTIMATE.txt, це не рахунок від Lab.",
@@ -590,19 +612,18 @@ function coreGuideSteps(uk) {
       "   solana config set --keypair <path-to-your-keypair.json>   # the file stays with you",
       "   solana airdrop 2",
       "   cd <this folder>",
-      "   mplx cm create --wizard",
-      "   Answer the wizard from cm-config.json: name, symbol, sellerFeeBasisPoints, creator address.",
       "   Assets: assets/0.png, assets/0.json, … and assets/collection.json.",
       "   Hidden reveal: hidden.json + hidden.png. The hash is series hidden after series upload. Reveal is series reveal --keypair. EVM stays in the Thirdweb dashboard. Do not put a password in the file.",
       "   Lab commands on this PC (the key stays in a file, never in the studio):",
-      "   series release-init <archive.json> -o release.json",
-      "   series upload <this folder> --keypair <file>",
+      "   series release-init archive.json -o release.json",
+      "   series upload <this folder> --keypair <file> --devnet --include-hidden",
       "   series hidden <this folder> --uri <hidden.json link>",
-      "   series guards release.json",
-      "   mplx cm create --wizard",
-      "   series verify release.json",
-      "   series mint release.json --keypair <file>",
-      "   series reveal <this folder> --keypair <collection update key>",
+      "   series guards release.json -o guard-config.json",
+      "   mplx cm create --wizard   # answer from cm-config.json and guard-config.json",
+      "   # Record candyMachine, candyGuard, and collection addresses in release.json -> deployed",
+      "   series verify release.json --rpc https://api.devnet.solana.com",
+      "   series mint release.json --keypair <file> --rpc https://api.devnet.solana.com",
+      "   series reveal <this folder> --keypair <collection update key> --rpc https://api.devnet.solana.com",
       "   Allowlist: group wl, allowList (merkle root from series guards or allowlist.json) and mintLimit. series mint puts the proof in the transaction.",
       "   series mint builds payment, allowList, and mintLimit. Any other rule stops the command.",
       "   Check the collection on a devnet explorer.",
@@ -610,7 +631,7 @@ function coreGuideSteps(uk) {
       "2. Mainnet — only after devnet looks right",
       "   solana config set --url https://api.mainnet-beta.solana.com",
       "   Confirm the creator address is your wallet.",
-      "   Repeat mplx cm create --wizard (or upload / insert / validate) on mainnet.",
+      "   Repeat series upload (without --devnet), series hidden, series guards, mplx cm create --wizard, and series verify on mainnet.",
       "",
       "Royalties: ROYALTIES.txt. ProgramAllowList is enforced for programs you list. None is advisory.",
       "You pay the network fee (SOL). The figure in ESTIMATE.txt is an estimate, not a Lab invoice.",
@@ -751,7 +772,7 @@ function withoutRehearsal(steps, { uk, chain }) {
   const body = steps
     .slice(i1 + 1, i2)
     .filter((l) => !/airdrop|devnet-експлорері|devnet explorer/i.test(l))
-    .map((l) => l.replace("api.devnet.solana.com", "api.mainnet-beta.solana.com").replace(/ Ціна в config\.json зараз для прогону\.| The price in config\.json is for this run\./, ""));
+    .map((l) => l.replace("api.devnet.solana.com", "api.mainnet-beta.solana.com").replace(" --devnet", "").replace(/ Ціна в config\.json зараз для прогону\.| The price in config\.json is for this run\./, ""));
   const rest = steps.slice(steps.findIndex((l, i) => i > i2 && l === "") + 1);
   const confirm = uk
     ? "   Переконайтесь, що адреса творця — ваш гаманець, а не заглушка."

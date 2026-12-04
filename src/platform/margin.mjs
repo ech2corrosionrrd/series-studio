@@ -59,6 +59,8 @@ export function engineFamily(engine) {
 }
 
 export function apiUsdPerOp(engine, creditsPerOp = null) {
+  const raw = String(engine || "").toLowerCase();
+  if (raw === "project" || raw.startsWith("stage:")) return 0;
   const family = engineFamily(engine);
   if (family === "local") return 0;
   const byEngine = API_USD_BY_ENGINE[String(engine || "").toLowerCase()];

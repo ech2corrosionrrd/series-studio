@@ -29,16 +29,17 @@ function formatErrors(errors) {
     .join("; ");
 }
 
+let presetValidator = null;
+let archiveValidator = null;
+
 /**
  * @param {object} preset
  * @returns {{ ok: true } | { ok: false, errors: string }}
  */
 export function validatePreset(preset) {
-  const schema = loadSchema("series-preset-v0.json");
-  const ajv = makeAjv();
-  const validate = ajv.compile(schema);
-  if (validate(preset)) return { ok: true };
-  return { ok: false, errors: formatErrors(validate.errors) };
+  presetValidator ??= makeAjv().compile(loadSchema("series-preset-v0.json"));
+  if (presetValidator(preset)) return { ok: true };
+  return { ok: false, errors: formatErrors(presetValidator.errors) };
 }
 
 /**
@@ -46,11 +47,9 @@ export function validatePreset(preset) {
  * @returns {{ ok: true } | { ok: false, errors: string }}
  */
 export function validateArchive(archive) {
-  const schema = loadSchema("series-archive-v0.json");
-  const ajv = makeAjv();
-  const validate = ajv.compile(schema);
-  if (validate(archive)) return { ok: true };
-  return { ok: false, errors: formatErrors(validate.errors) };
+  archiveValidator ??= makeAjv().compile(loadSchema("series-archive-v0.json"));
+  if (archiveValidator(archive)) return { ok: true };
+  return { ok: false, errors: formatErrors(archiveValidator.errors) };
 }
 
 /** Extra semantic checks beyond JSON Schema (quotas, trait refs, uniqueness capacity). */

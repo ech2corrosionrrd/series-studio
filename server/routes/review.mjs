@@ -14,7 +14,7 @@ import { writeVisibilityAck } from "../../src/trait-visibility.mjs";
 import { send as sendResponse } from "../http.mjs";
 
 export async function handleReviewRoutes(ctx) {
-  const { req, res, url, pathname, P, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks } = ctx;
+  const { req, res, url, pathname, P, assertSpend, assertWalletDisk, chargeCredits, clearEditionMark, discardSelectionFiles, listArchives, listImageSets, listSetImages, loadArchiveFile, loadPresetByFile, noteDiskWrite, primaryBasePng, readMarks, refundCharge, safeSetName, setPayload, visionCreditCost, writeMarks } = ctx;
   const send = (...a) => {
     sendResponse(...a);
     return true;
@@ -51,6 +51,7 @@ export async function handleReviewRoutes(ctx) {
     const maxBytes = Math.max(100_000, Math.min(20 * 1024 * 1024, Number(body.maxBytes) || COMPRESS_TARGET_BYTES));
     const dryRun = Boolean(body.dryRun);
     if (!dryRun && !(await loadSharp())) return send(res, 400, { error: "sharp_not_installed", sharp: false });
+    if (!dryRun) assertWalletDisk(65_536);
     const report = await compressSet(setDir, { maxBytes, dryRun });
     return send(res, 200, { ok: true, dir: dirName, dryRun, ...report });
   }
@@ -149,7 +150,7 @@ export async function handleReviewRoutes(ctx) {
   }
 
   if (pathname === "/api/marks" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readBody(req, 1024 * 1024);
     if (!body.dir) return send(res, 400, { error: "dir required" });
     const dir = safeSetName(body.dir);
     let marks = readMarks(dir);
@@ -163,7 +164,10 @@ export async function handleReviewRoutes(ctx) {
     } else {
       return send(res, 400, { error: "marks object or edition+mark required" });
     }
+    const estBytes = Buffer.byteLength(JSON.stringify(marks), "utf8");
+    assertWalletDisk(estBytes);
     writeMarks(dir, marks);
+    noteDiskWrite(estBytes);
     return send(res, 200, { ok: true, dir, marks });
   }
 
@@ -217,17 +221,18 @@ export async function handleReviewRoutes(ctx) {
     const recipeMap = new Map((archive?.recipes || []).map((r) => [r.edition, r]));
     const currentMarks = readMarks(dir);
 
-    // Target filtering
+    // Target filtering — Genesis lot (#0) is the base artwork, never AI-triaged or billed
     const mode = String(body.mode || (Array.isArray(body.editions) ? "specific" : "unmarked"));
-    let targetImages = images;
+    const nonGenesis = images.filter((img) => img.edition != null && Number(img.edition) > 0);
+    let targetImages = nonGenesis;
     if (mode === "unmarked") {
-      targetImages = images.filter((img) => img.edition != null && !currentMarks[String(img.edition)]);
+      targetImages = nonGenesis.filter((img) => !currentMarks[String(img.edition)]);
     } else if (mode === "sample") {
       const limit = Math.max(1, Math.min(50, Number(body.limit) || 10));
-      targetImages = images.slice(0, limit);
+      targetImages = nonGenesis.slice(0, limit);
     } else if (mode === "specific" && Array.isArray(body.editions)) {
-      const edSet = new Set(body.editions.map(Number));
-      targetImages = images.filter((img) => img.edition != null && edSet.has(img.edition));
+      const edSet = new Set(body.editions.map(Number).filter((n) => n > 0));
+      targetImages = nonGenesis.filter((img) => edSet.has(img.edition));
     }
 
     // Resolve provider & apiKey
@@ -253,8 +258,11 @@ export async function handleReviewRoutes(ctx) {
       imagePath: join(P().out, dir, img.file),
       recipe: img.edition != null ? recipeMap.get(img.edition) : undefined,
     }));
-    const triageCharge = provider !== "heuristic" && items.length
-      ? chargeCredits({ engine: provider, credits: items.length * visionCreditCost(), note: "ai triage", rateLimited: false })
+    const perFrameCost = visionCreditCost();
+    const isPaidTriage = !String(provider || "").toLowerCase().startsWith("heuristic") && items.length > 0;
+    if (isPaidTriage) assertSpend(items.length * 0.01);
+    const triageCharge = isPaidTriage
+      ? chargeCredits({ engine: provider, credits: items.length * perFrameCost, note: "ai triage", rateLimited: false })
       : null;
 
     const concurrency = Math.max(1, Math.min(4, Number(body.concurrency) || 2));
@@ -265,13 +273,31 @@ export async function handleReviewRoutes(ctx) {
       refundCharge(triageCharge);
       throw e;
     }
+    if (triageCharge && perFrameCost > 0) {
+      const nonVision = results.filter((r) => r?.mode !== "vision").length;
+      if (nonVision > 0) {
+        const refundAmt = Math.min(triageCharge.amount, nonVision * perFrameCost);
+        if (refundAmt > 0) refundCharge({ ...triageCharge, amount: refundAmt });
+      }
+    }
 
     const autoApply = Boolean(body.autoApplyMarks);
-    const missingTraits = countMissingTraitFrames(results);
-    writeJsonAtomic(join(setDir, "triage.json"), {
+    const triagePath = join(setDir, "triage.json");
+    let prevResults = [];
+    if (existsSync(triagePath)) {
+      try {
+        const prev = JSON.parse(readFileSync(triagePath, "utf8"));
+        if (Array.isArray(prev?.results)) prevResults = prev.results;
+      } catch { /* start fresh */ }
+    }
+    const mergedMap = new Map(prevResults.map((r) => [r.edition, r]));
+    for (const r of results) mergedMap.set(r.edition, r);
+    const mergedResults = [...mergedMap.values()].sort((a, b) => (a.edition ?? 0) - (b.edition ?? 0));
+    const missingTraits = countMissingTraitFrames(mergedResults);
+    writeJsonAtomic(triagePath, {
       at: new Date().toISOString(),
       provider,
-      results,
+      results: mergedResults,
       missingTraitFrames: missingTraits.frames,
     });
 
