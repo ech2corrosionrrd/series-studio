@@ -750,7 +750,7 @@ function makeArchive(preset) {
     recipes,
   };
   const schema = validateArchive(archive);
-  if (!schema.ok) throw new Error(`archive invalid: ${schema.errors || "schema"}`);
+  if (!schema.ok) throw httpError(400, `archive invalid: ${schema.errors || "schema"}`);
   return { archive, dupes, traitKeys };
 }
 

@@ -149,7 +149,7 @@ export async function handleExportRoutes(ctx) {
     const set = safeSetName(body.set);
     const setDir = join(P().out, set);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-      return send(res, 400, { error: `set not found: ${set}` });
+      return send(res, 404, { error: `set not found: ${set}` });
     }
     let preset = null;
     try {
@@ -258,7 +258,7 @@ export async function handleExportRoutes(ctx) {
     const set = safeSetName(body.set);
     const setDir = join(P().out, set);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-      return send(res, 400, { error: `set not found: ${set}` });
+      return send(res, 404, { error: `set not found: ${set}` });
     }
     const locale = resolveLocale(req, body);
     try {
@@ -335,7 +335,7 @@ export async function handleExportRoutes(ctx) {
     const setName = safeSetName(body.set);
     const setDir = join(P().out, setName);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-      return send(res, 400, { error: `set not found: ${setName}` });
+      return send(res, 404, { error: `set not found: ${setName}` });
     }
     let preset = null;
     try {

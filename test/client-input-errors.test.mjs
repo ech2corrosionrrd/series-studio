@@ -58,6 +58,29 @@ describe("client mistakes are 4xx", () => {
     assert.match(noArchive.text, /no archives/);
   });
 
+  test("a missing set is 404 on read, triage and export", async () => {
+    for (const path of ["/api/marks?dir=no-such-set", "/api/quality?dir=no-such-set", "/api/similarity?dir=no-such-set"]) {
+      const r = await s.call("GET", path);
+      assert.equal(r.status, 404, `${path} ${r.text}`);
+      assert.match(r.text, /set not found/);
+    }
+    const triage = await s.call("POST", "/api/qa/triage", { body: { dir: "no-such-set" } });
+    assert.equal(triage.status, 404, triage.text);
+
+    const out = walletOut();
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, "not-a-dir"), "x");
+    writeFileSync(join(out, "mini.json"), JSON.stringify({
+      recipes: [{ edition: 1, prompt: "p", traits: { hat: "cap" } }],
+    }));
+    const file = await s.call("GET", "/api/similarity?dir=not-a-dir");
+    assert.equal(file.status, 404, file.text);
+
+    const zip = await s.call("POST", "/api/export/bundle", { body: { archive: "mini.json", set: "no-such-set" } });
+    assert.equal(zip.status, 404, zip.text);
+    assert.match(zip.text, /set not found/);
+  });
+
   test("an unknown selection mode is 400", async () => {
     const out = walletOut();
     mkdirSync(out, { recursive: true });
