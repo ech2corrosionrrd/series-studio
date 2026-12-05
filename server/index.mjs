@@ -1106,7 +1106,7 @@ function resolveGenerateSelection(archive, body, setName) {
     const marks = readMarks(setName);
     editions = filterRedoEditions(marks);
   } else {
-    throw new Error(`unknown mode: ${mode}`);
+    throw httpError(400, `unknown mode: ${mode}`);
   }
   // keep only editions that exist in archive
   editions = editions.filter((e) => byEdition.has(e));

@@ -33,7 +33,7 @@
 | GET | `/api/presets` | список пресетів |
 | GET | `/api/preset?file=` | повний пресет і `rev` (16 символів SHA-1 вмісту файлу): клієнт повертає її як `baseRev` у `/api/preset/save`, щоб зміна з іншої вкладки не пропала мовчки; немає такого пресету — 404 |
 | POST | `/api/validate` | body `{ file }` або `{ preset }` |
-| POST | `/api/preset/save` | записати `presets/<id>.json`; новий проєкт понад безкоштовні: `402` з `code: "project_charge"` і `cost`, повтор із `confirmCharge: true` списує кредити один раз; збереження під id іншого наявного проєкту (не відкритого й не того, що передано в `editing`) дає `409` з `code: "project_exists"`, повтор із `overwrite: true` замінює його, а попередня версія йде в кошик; з `baseRev` (ревізія з `GET /api/preset`) змінений відтоді файл дає `409` з `code: "project_stale"` (повтор із `overwrite: true` замінює, стара версія йде в кошик), у відповіді нова `rev` |
+| POST | `/api/preset/save` | записати `presets/<id>.json`; новий проєкт понад безкоштовні: `402` з `code: "project_charge"` і `cost`, повтор із `confirmCharge: true` списує кредити один раз; збереження під id іншого наявного проєкту (не відкритого й не того, що передано в `editing`) дає `409` з `code: "project_exists"`, повтор із `overwrite: true` замінює його, а попередня версія йде в кошик; з `baseRev` (ревізія з `GET /api/preset`) змінений відтоді файл дає `409` з `code: "project_stale"` (повтор із `overwrite: true` замінює, стара версія йде в кошик), у відповіді нова `rev`. Порожній id після перевірки схеми — 400 (`preset.id required`), не 500 |
 | POST | `/api/projects/open` | зробити проєкт активним: `{ file }`; далі база, шари, набори кадрів і архів усіх маршрутів це активного проєкту (у публічному режимі) |
 | POST | `/api/projects/move-set` | перенести набір кадрів в інший проєкт: `{ dir, to, from? }` (`from` типово активний); папка набору разом з позначками переходить власнику, без копій і оплати; 404 немає проєкту/набору, 409 у цілі вже є набір з такою назвою, 400 у локальному режимі |
 | POST | `/api/projects/delete` | видалити проєкт: `{ file, confirm: true }`; пресет, архів рецептів і власні база, шари й набори кадрів ідуть у кошик проєктів, слот звільняється; активним стає наступний; без `confirm` це 400 |
@@ -68,9 +68,9 @@
 |--------|------|------|
 | GET | `/api/base/status` | чи є головна базова |
 | GET | `/api/base/list` | файли в `input/` + wish |
-| POST | `/api/base/upload` | base64 → role primary/line/style/extra |
-| POST | `/api/base/primary` | призначити файл головною базою |
-| POST | `/api/base/delete` | видалити файл з `input/` |
+| POST | `/api/base/upload` | base64 → role primary/line/style/extra. Не PNG/JPG/WebP — 400 (`image must be png/jpg/webp`) |
+| POST | `/api/base/primary` | призначити файл головною базою. Немає такого файлу — 404 (`image not found`) |
+| POST | `/api/base/delete` | видалити файл з `input/`. Немає такого файлу — 404 (`image not found`) |
 | GET | `/api/base/wish` | поточний wish |
 | POST | `/api/base/wish` | зберегти wish.json |
 | POST | `/api/base/generate` | wish → зображення (lint + txt2img/edit); опційно makePrimary |
@@ -80,11 +80,11 @@
 
 | Method | Path | Опис |
 |--------|------|------|
-| POST | `/api/estimate` | безкоштовна оцінка: mode, editions, cost, lint |
-| POST | `/api/generate` | live generate: batch з архіву або single prompt; SSE стрім + паралелізм (`concurrency`), `mode: "redo"`. Якщо відбір порожній, відповідь — JSON `count: 0` і SSE не відкривається. Закриття з’єднання (кнопка «Зупинити») скасовує решту кадрів; уже записані файли лишаються. |
+| POST | `/api/estimate` | безкоштовна оцінка: mode, editions, cost, lint. Немає архівів — 404; невідомий `mode` — 400 (`unknown mode`) |
+| POST | `/api/generate` | live generate: batch з архіву або single prompt; SSE стрім + паралелізм (`concurrency`), `mode: "redo"`. Якщо відбір порожній, відповідь — JSON `count: 0` і SSE не відкривається. Закриття з’єднання (кнопка «Зупинити») скасовує решту кадрів; уже записані файли лишаються. Немає головної бази — 400; немає архівів — 404; порожній промпт у режимі одного запиту — 400; невідомий `mode` — 400 |
 
 Режими відбору (`mode` / `selection`): `pilot` · `only` · `first` · `missing` · `redo`.  
-`force: true` — перезаписати наявні файли в сеті. Потрібна головна базова. Lint блокує 400.
+`force: true` — перезаписати наявні файли в сеті. Потрібна головна базова (інакше 400, не 500). Lint блокує 400.
 
 ## Review (sets / marks / triage)
 

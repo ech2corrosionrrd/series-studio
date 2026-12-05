@@ -92,12 +92,12 @@ export async function handleGenerateRoutes(ctx) {
   if (pathname === "/api/generate" && req.method === "POST") {
     const body = await readBody(req);
     const primary = listBases().find((f) => f.primary);
-    if (!primary) throw new Error("Upload or generate a primary base image first (tab Base)");
+    if (!primary) throw httpError(400, "Upload or generate a primary base image first (tab Base)");
 
     // Legacy single-prompt mode (explicit prompt, no selection mode)
     if (body.prompt && !body.mode && !body.selection && body.only == null && body.pilot == null && body.first == null) {
       const prompt = String(body.prompt || "").trim();
-      if (!prompt) throw new Error("prompt required");
+      if (!prompt) throw httpError(400, "prompt required");
       {
         const blocked = blockedPrompts([prompt]);
         if (blocked) return send(res, 400, blocked);
@@ -146,7 +146,7 @@ export async function handleGenerateRoutes(ctx) {
     let file = body.file;
     if (!file) {
       const list = listArchives();
-      if (!list.length) throw new Error("no archives — build recipes first");
+      if (!list.length) throw httpError(404, "no archives — build recipes first");
       file = list[0].file;
     }
     const { archive, file: archiveFile } = loadArchiveFile(file);
