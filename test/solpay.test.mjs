@@ -157,4 +157,19 @@ describe("Solana direct USDC orders", () => {
     assert.deepEqual(sp.extractUsdcTransfers(null, new Set([RECIPIENT_ATA])), []);
     assert.ok(nowIso().includes("T"));
   });
+  test("a referred buyer's first payment notifies the operator twice: payment and referral bonus", async () => {
+    const invitee = "0xdef0000000000000000000000000000000000012";
+    const referrer = "0xdef0000000000000000000000000000000000013";
+    billing.ensureUser(db, referrer);
+    billing.ensureUser(db, invitee);
+    assert.equal(billing.recordReferral(invitee, referrer, db), true);
+    const o = sp.createSolOrder(invitee, "start", { db, env });
+    const rpc = fakeRpc({ sigRef: transferTx({ amountMicro: o.amount_micro, blockTime: Math.floor(Date.now() / 1000) + 5 }) });
+    const msgs = [];
+    const r = await sp.checkSolOrders({ wallet: invitee, db, env, fetchImpl: rpc, notify: (m) => msgs.push(m) });
+    assert.equal(r.credited.length, 1);
+    assert.equal(msgs.length, 2, msgs.join(" | "));
+    assert.match(msgs[0], /оплата зарахована/);
+    assert.match(msgs[1], /реферальний бонус/);
+  });
 });
