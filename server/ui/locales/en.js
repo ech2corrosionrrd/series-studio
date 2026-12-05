@@ -1219,7 +1219,7 @@ export default {
   "help.s1.do1": "Enter the collection name and an ID in Latin letters (e.g. my-heroes).",
   "help.s1.do2": "Set the number of NFTs — 12–24 for a first try.",
   "help.s1.do3": "You can leave the seed as is. Remember: same seed = same characters.",
-  "help.s1.do4": "Press \"Start series · base →\": the name is saved and Base opens. \"Next\" on this tab also saves a new or changed series. \"Save preset\" stays available when the beginner path is off.",
+  "help.s1.do4": "Press \"Start series · base →\": the name is saved and Base opens. \"Next\" on this tab also saves a new or changed series; but when another series of yours is open in the editor and the ID is new, \"Next\" only warns: a new series starts with \"Start series · base →\". \"Save preset\" stays available when the beginner path is off.",
   "help.s1.get": "The file presets/<ID>.json — your series settings.",
   "help.s1.oops1": "An ID with spaces or Cyrillic — use Latin letters, digits and dashes.",
   "help.s1.oops2": "Changing the seed after review re-rolls the recipes and images stop matching their numbers. Change the seed only at the start.",
