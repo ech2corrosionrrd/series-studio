@@ -75,6 +75,40 @@ body.no-hints .hint { display: none; }
 .step-no::before { content: counter(step); }
 /* "Шлях новачка": advanced blocks are hidden (a display:none step does not take a number) */
 body.beginner-on .adv-only { display: none !important; }
+body.beginner-on .beginner-extra { display: none !important; }
+.beginner-only, .mode-hybrid-only, .mode-layers-only { display: none; }
+body.beginner-on .beginner-only { display: block; }
+body[data-series-mode="hybrid"] .mode-hybrid-only { display: block; }
+body[data-series-mode="layers"] .mode-layers-only { display: block; }
+/* On Overview the beginner sees the scenario and the form before the project list. */
+body.beginner-on #tab-home.tab.on { display: flex; flex-direction: column; }
+body.beginner-on #tab-home > h1 { order: 0; }
+body.beginner-on #series-mode-card { order: 1; }
+body.beginner-on #tab-home > .hint { order: 2; }
+body.beginner-on #home-collection { order: 3; }
+body.beginner-on #steps { order: 4; }
+body.beginner-on #tab-home > .grid2 { order: 5; }
+body.beginner-on #projects-card { order: 6; }
+#projects-card > summary { cursor: pointer; }
+#projects-card > summary h3 { display: inline; margin: 0; }
+#projects-card > summary::-webkit-details-marker { display: none; }
+.mode-jumps { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+/* Layers-only: the PNG card is the main action; the AI block can be folded. */
+body:not([data-series-mode="layers"]) #g-ai-details > summary { display: none; }
+body[data-series-mode="layers"] #g-run-card { display: flex; flex-direction: column; }
+body[data-series-mode="layers"] #g-layers { order: -1; }
+body[data-series-mode="layers"] #g-layers { border-left: 4px solid var(--accent); }
+body[data-series-mode="layers"] #ctor-layers.layers-main { border-left: 4px solid var(--accent); }
+/* Beginner export: sources and the checklist before the one ZIP button. */
+body.beginner-on #tab-export.tab.on { display: flex; flex-direction: column; }
+body.beginner-on #tab-export > h1 { order: 0; }
+body.beginner-on #tab-export > .hint:first-of-type { order: 1; }
+body.beginner-on #x-archive-card { order: 2; }
+body.beginner-on #x-checklist-card { order: 3; }
+body.beginner-on #x-bundle-card { order: 4; }
+body.beginner-on #x-hub-card { order: 5; }
+body.beginner-on #tab-export > .hint:last-of-type { order: 6; }
+#g-ai-details > summary, #g-layers-fold > summary, #ctor-change-card > summary, #ctor-stylelock-card > summary { cursor: pointer; }
 .step-head { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; flex-wrap: wrap; }
 .step-head h3 { margin: 0; }
 .step-no { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }

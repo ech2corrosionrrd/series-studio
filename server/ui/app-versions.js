@@ -9,7 +9,7 @@ import { showToast } from "./app-account.js";
 import { $, api, lockGenerate, showTab, state, tipAttr } from "./app.js";
 import { scheduleWorkspaceSave } from "./app-export.js";
 import { loadGalleryDir, loadGalleryDir2, loadGallerySets, renderGallery, syncCompareSelect } from "./app-gallery.js";
-import { escapeHtml } from "./app-overview.js";
+import { escapeHtml, renderSteps } from "./app-overview.js";
 import { parseSseBuffer } from "./render-stream.js";
 
 /* ---------- Versions (re-renders never overwrite) ---------- */
@@ -470,6 +470,37 @@ async function loadSimilarity() {
 }
 
 export function setupGallery() {
+  $("v-keep-unmarked")?.addEventListener("click", async () => {
+    const dir = state.galleryDir;
+    if (!dir) {
+      showToast(t("gallery.keepUnmarked.none"));
+      return;
+    }
+    const marks = { ...(state.galleryMarks || {}) };
+    let added = 0;
+    for (const img of state.galleryImages || []) {
+      if (Number(img.edition) === 0) continue;
+      const key = String(img.edition);
+      if (!marks[key]) {
+        marks[key] = "keep";
+        added += 1;
+      }
+    }
+    if (!added) {
+      showToast(t("gallery.keepUnmarked.none"));
+      return;
+    }
+    try {
+      const data = await api("/api/marks", { method: "POST", body: JSON.stringify({ dir, marks }) });
+      state.galleryMarks = data.marks || marks;
+      renderGallery();
+      renderSteps();
+      scheduleWorkspaceSave({ lastSet: dir });
+      if ($("v-manage-status")) $("v-manage-status").textContent = t("gallery.keepUnmarked.done", { n: added });
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
   $("v-filter")?.addEventListener("change", renderGallery);
   $("v-thumb64")?.addEventListener("change", renderGallery);
   $("v-similarity")?.addEventListener("change", () => {

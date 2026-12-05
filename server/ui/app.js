@@ -468,6 +468,20 @@ export async function renderProjects(prefetched = null) {
   state.assetsPerProject = Boolean(data.assetsPerProject);
   state.activeProject = data.active || null;
   state.projectFiles = new Set((data.projects || []).map((p) => p.file));
+  const card = $("projects-card");
+  const empty = !(data.projects || []).length;
+  if (card) {
+    card.classList.toggle("no-own-project", empty);
+    if (card.tagName === "DETAILS") {
+      const beginner = Boolean($("path-beginner")?.checked);
+      if (!empty || card.dataset.userOpen == null) {
+        card.dataset.painting = "1";
+        card.open = !empty || !beginner;
+        delete card.dataset.painting;
+      }
+    }
+  }
+  renderSteps();
   const q = data.quota || {};
   const quota = $("projects-quota");
   if (quota) {

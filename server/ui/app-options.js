@@ -578,6 +578,55 @@ function currentSeriesMode() {
   return document.querySelector('input[name="series-mode"]:checked')?.value || "hybrid";
 }
 
+function setDetailsOpen(el, open) {
+  if (!el || el.open === open) return;
+  el.dataset.painting = "1";
+  el.open = open;
+  delete el.dataset.painting;
+}
+
+/** Layers mode lifts the PNG card and folds the AI prompt. AI mode folds the PNG card. Hybrid numbers the two steps. */
+function paintModeLayout(mode) {
+  const layersCard = $("ctor-layers");
+  const optionsCard = $("ctor-options-card");
+  const startCard = $("ctor-start-card");
+  if (layersCard && optionsCard && startCard) {
+    if (mode === "layers") {
+      startCard.after(layersCard);
+      layersCard.classList.add("step-card", "layers-main");
+    } else if (layersCard.parentElement !== optionsCard) {
+      optionsCard.append(layersCard);
+      layersCard.classList.remove("step-card", "layers-main");
+    }
+  }
+  const title = layersCard?.querySelector("b");
+  if (title) {
+    const key = mode === "layers" ? "ctor.layers.title.main" : "ctor.layers.title";
+    title.setAttribute("data-i18n", key);
+    title.textContent = t(key);
+  }
+  const beginner = Boolean($("path-beginner")?.checked);
+  const est = $("g-estimate");
+  if (est) {
+    const key = beginner ? "render.estimate.step" : "render.estimate";
+    est.setAttribute("data-i18n", key);
+    est.textContent = t(key);
+  }
+  const run = $("g-run");
+  if (run) {
+    const key = beginner ? "render.run.step" : "render.run";
+    run.setAttribute("data-i18n", key);
+    run.textContent = t(key);
+  }
+  if (document.body.dataset.seriesLayout === mode) return;
+  document.body.dataset.seriesLayout = mode;
+  setDetailsOpen($("ctor-change-card"), mode !== "layers");
+  setDetailsOpen($("ctor-stylelock-card"), mode !== "layers");
+  setDetailsOpen($("g-ai-details"), mode !== "layers");
+  setDetailsOpen($("g-layers-fold"), mode !== "ai");
+  $("g-compose")?.classList.toggle("primary", mode === "layers");
+}
+
 export function paintSeriesMode() {
   const mode = currentSeriesMode();
   document.body.dataset.seriesMode = mode;
@@ -592,7 +641,17 @@ export function paintSeriesMode() {
     if (mode !== "hybrid") delete note.dataset.applied;
     note.textContent = note.dataset.applied === "1" && mode === "hybrid" ? t("mode.applied") : t(`mode.note.${mode}`);
   }
+  paintModeLayout(mode);
   paintGenerateEcho();
+}
+
+let persistOverviewImpl = async () => {};
+/**
+ * "Next" on Overview saves a new or edited series before leaving, the way "Next · Recipes" saves the Constructor.
+ * An untouched shipped template is not written: the author has not started their own series yet.
+ */
+export async function persistOverviewForNext() {
+  return persistOverviewImpl();
 }
 
 function applyHybridRecommendation() {
@@ -1045,9 +1104,50 @@ export function setupOverview() {
       $("o-msg").className = "small err-msg";
     }
   });
-  $("o-next")?.addEventListener("click", () => {
+  function overviewDirty() {
+    const p = state.draftFull;
+    if (!p) return true;
+    const size = Number($("o-size")?.value);
+    const strength = Number($("o-strength")?.value);
+    const presetStrength = Number(p.engine?.strength ?? strength);
+    return ($("o-name")?.value.trim() || "") !== (p.name || "")
+      || ($("o-id")?.value.trim() || "") !== (p.id || "")
+      || ($("o-seed")?.value.trim() || "") !== (p.seed || "")
+      || size !== Number(p.size)
+      || Boolean($("o-genesis")?.checked) !== Boolean(p.genesis)
+      || ($("o-engine")?.value || "") !== (p.engine?.default || "")
+      || (Number.isFinite(strength) && Number.isFinite(presetStrength) && Math.abs(strength - presetStrength) > 1e-9);
+  }
+  persistOverviewImpl = async () => {
     syncCtorFromOverview();
-    showTab("base");
+    const name = $("o-name")?.value.trim() || "";
+    const id = $("o-id")?.value.trim() || slugifyId(name);
+    if (!id && !name) return;
+    const file = id ? `${id}.json` : "";
+    const own = Boolean(file && state.projectFiles?.has(file));
+    const known = Boolean(file && state.presets?.some((p) => p.file === file));
+    if (known && !(own && overviewDirty())) return;
+    const prevDraft = state.draftFull ? JSON.parse(JSON.stringify(state.draftFull)) : null;
+    let fresh = false;
+    try {
+      state.afterSaveTab = "base";
+      if (!known) fresh = beginFreshSeries();
+      await saveOverviewPreset();
+    } catch (e) {
+      if (fresh && prevDraft && state.projectConfirm) fillConstructor(prevDraft);
+      throw e;
+    } finally {
+      state.afterSaveTab = "";
+    }
+  };
+  $("o-next")?.addEventListener("click", async () => {
+    try {
+      await persistOverviewForNext();
+      showTab("base");
+    } catch (e) {
+      $("o-msg").textContent = e.message;
+      $("o-msg").className = "small err-msg";
+    }
   });
 }
 

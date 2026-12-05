@@ -189,6 +189,8 @@ describe("English interface, header, template, validation in a real browser", { 
       }
       document.getElementById("o-msg").textContent = "";
     });
+    // "Save preset" is hidden on the beginner path; this check is about the refusal, so it uses the full path.
+    await page.uncheck("#path-beginner");
     await page.click("#o-save");
     await page.waitForFunction(() => /\S/.test(document.getElementById("o-msg")?.textContent || ""));
     assert.match(await page.textContent("#o-msg"), /не менше 1/);
