@@ -476,7 +476,15 @@ export function setupGallery() {
       showToast(t("gallery.keepUnmarked.none"));
       return;
     }
-    const marks = { ...(state.galleryMarks || {}) };
+    // start from the marks on disk, not this page's copy: a mark set in another tab is never overwritten
+    let onDisk = state.galleryMarks || {};
+    try {
+      const cur = await api(`/api/marks?${new URLSearchParams({ dir })}`);
+      onDisk = cur?.marks || onDisk;
+    } catch {
+      /* fall back to the marks on screen */
+    }
+    const marks = { ...onDisk };
     let added = 0;
     for (const img of state.galleryImages || []) {
       if (Number(img.edition) === 0) continue;

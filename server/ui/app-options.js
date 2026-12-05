@@ -1127,6 +1127,12 @@ export function setupOverview() {
     const own = Boolean(file && state.projectFiles?.has(file));
     const known = Boolean(file && state.presets?.some((p) => p.file === file));
     if (known && !(own && overviewDirty())) return;
+    // "Next" never starts a new series over one of the author's own projects that is open in the editor:
+    // a new ID there is a choice ("Start series" or putting the ID back), so it only says so.
+    const openId = state.draftFull?.id || "";
+    if (!known && openId && openId !== id && state.projectFiles?.has(`${openId}.json`)) {
+      throw new Error(t("home.next.idChanged", { id, open: openId }));
+    }
     const prevDraft = state.draftFull ? JSON.parse(JSON.stringify(state.draftFull)) : null;
     let fresh = false;
     try {
