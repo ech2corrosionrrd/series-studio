@@ -160,10 +160,10 @@ export async function handleReviewRoutes(ctx) {
     let marks = readMarks(dir);
     if (body.marks && typeof body.marks === "object" && !Array.isArray(body.marks)) {
       // Only "<edition>": "keep" | "redo" is kept; anything else (old junk included) is dropped, not stored.
-      marks = Object.fromEntries(Object.entries(body.marks).filter(([k, v]) => /^\d+$/.test(k) && MARKS.has(v)));
+      marks = Object.fromEntries(Object.entries(body.marks).filter(([k, v]) => /^[1-9]\d*$/.test(k) && MARKS.has(v)));
     } else if (body.edition != null) {
       const key = String(body.edition);
-      if (!/^\d+$/.test(key)) return send(res, 400, { error: "edition must be a whole number" });
+      if (!/^[1-9]\d*$/.test(key)) return send(res, 400, { error: "edition must be a whole number from 1" });
       const val = body.mark; // "keep" | "redo" | "" | null
       if (!val) delete marks[key];
       else if (MARKS.has(val)) marks[key] = val;

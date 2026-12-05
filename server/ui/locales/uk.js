@@ -1763,6 +1763,7 @@ export default {
   "api.editionWhole": "Номер кадру має бути цілим числом від 1.",
   "api.frameOffsetRange": "Зсув кадру має лишатися в межах ±2000 px.",
   "api.marksRequired": "Потрібні позначки або видання і позначка.",
+  "api.markInvalid": "Мітка може бути лише «Лишити» чи «Переробити» (або порожня).",
   "api.noArchiveManifest": "Немає рецептів архіву для маніфесту.",
   "api.noArchiveShowcase": "Немає рецептів архіву для вітрини.",
   "api.noArchivePreview": "Немає рецептів архіву для перегляду.",

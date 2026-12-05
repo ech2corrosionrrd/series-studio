@@ -95,7 +95,7 @@
 | POST | `/api/set/delete` | `{ dir, edition }` — кадр видаляється назавжди (кошика для кадрів немає) |
 | POST | `/api/set/drop` | `{ dir, edition }` — прибрати кадр із набору, файл лишається у `versions/` |
 | GET | `/api/marks?dir=` | keep/redo marks |
-| POST | `/api/marks` | оновити marks (`dir` + `edition`/`mark` або `marks`). Мітка лише `keep` чи `redo` (порожня знімає); інша мітка чи нецілий `edition` — 400, а в об'єкті `marks` такі записи відкидаються. Набору немає — 404 (тека не створюється) |
+| POST | `/api/marks` | оновити marks (`dir` + `edition`/`mark` або `marks`). Мітка лише `keep` чи `redo` (порожня знімає); інша мітка чи `edition`, що не є цілим від 1, — 400, а в об'єкті `marks` такі записи відкидаються. Набору немає — 404 (тека не створюється) |
 | POST | `/api/qa/visibility-ack` | Підтвердження автора, що риси на кадрах набору не перевірено зором (метадані беруться з рецептів). Тіло: `dir` (набір), `ack` (типово `true`; `false` знімає підтвердження). Пише `visibility-ack.json` у теку набору, нічого не видаляє. Немає `dir` — 400, немає набору — 404 |
 | POST | `/api/qa/triage` | AI Auto-Triage & Smart Critic (`dir`, `mode`, `provider`, `autoApplyMarks`) |
 

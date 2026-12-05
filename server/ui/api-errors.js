@@ -37,6 +37,7 @@ const EXACT = {
   "edition must be a whole number from 1": "api.editionWhole",
   "frame offset must stay within \u00b12000 px": "api.frameOffsetRange",
   "marks object or edition+mark required": "api.marksRequired",
+  "mark must be keep, redo or empty": "api.markInvalid",
   "No archive recipes available for manifest": "api.noArchiveManifest",
   "No archive recipes available for showcase": "api.noArchiveShowcase",
   "No archive recipes available for preview": "api.noArchivePreview",

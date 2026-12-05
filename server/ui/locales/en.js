@@ -1763,6 +1763,7 @@ export default {
   "api.editionWhole": "The frame number must be a whole number from 1.",
   "api.frameOffsetRange": "A frame offset must stay within ±2000 px.",
   "api.marksRequired": "Marks, or an edition and a mark, are required.",
+  "api.markInvalid": "A mark can only be Keep or Redo (or empty).",
   "api.noArchiveManifest": "No archive recipes for a manifest.",
   "api.noArchiveShowcase": "No archive recipes for a showcase.",
   "api.noArchivePreview": "No archive recipes for a preview.",
