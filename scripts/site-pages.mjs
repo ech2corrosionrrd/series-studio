@@ -28,7 +28,7 @@ export const DOC_PAGES = [
           table: {
             head: ["Етап", "Зробіть", "На виході"],
             rows: [
-              ["1 · Огляд", "Назва, ID латиницею, кількість (спершу 12–24), зерно, сценарій, двигун. У шляху новачка — «Почати серію». «Зберегти пресет» лишається, коли шлях вимкнено. «Далі» теж зберігає нову або змінену серію.", "Файл пресету"],
+              ["1 · Огляд", "Назва, ID латиницею, кількість (спершу 12–24), зерно, сценарій, двигун. У шляху новачка — «Почати серію». «Зберегти пресет» лишається, коли шлях вимкнено. «Далі» зберігає змінену серію. Новий ID поверх уже відкритої вашої серії «Далі» лише попереджає.", "Файл пресету"],
               ["2 · Основа", "Завантажте або згенеруйте головну базову картинку. За бажанням — Vision Assist.", "Головна базова"],
               ["3 · Конструктор", "Застосуйте пак рис, підправте опції, увімкніть фіксатор стилю, збережіть промпт і риси. У «Лише шари PNG» картка шарів стоїть вище, а «Що змінюється» і «Єдиний стиль» згорнуті.", "Риси у вашій серії"],
               ["4 · Рецепти", "«Зібрати тексти» або «Далі»: якщо архів відсутній чи застарів, «Далі» збирає його сам. Кредити не списуються. Перегляньте DNA і рідкість.", "Архів рецептів"],
@@ -70,7 +70,7 @@ export const DOC_PAGES = [
           table: {
             head: ["Stage", "Do this", "You get"],
             rows: [
-              ["1 · Overview", "Name, a latin ID, supply (start with 12–24), seed, scenario, engine. On the beginner path press Start series. Save preset stays when the path is off. Next also saves a new or changed series.", "The preset file"],
+              ["1 · Overview", "Name, a latin ID, supply (start with 12–24), seed, scenario, engine. On the beginner path press Start series. Save preset stays when the path is off. Next saves a changed series. A new ID over an open series only makes Next warn.", "The preset file"],
               ["2 · Base", "Upload or generate the primary base image. Vision Assist is optional.", "The primary base image"],
               ["3 · Constructor", "Apply a trait pack, edit options, turn on the style lock, save the prompt and traits. In PNG layers only, the layers card sits higher, and What changes and the style lock stay folded.", "Traits stored on your series"],
               ["4 · Recipes", "Build the texts, or press Next: if the archive is missing or stale, Next builds it. This does not spend credits. Check DNA and rarity.", "The recipe archive"],
@@ -115,7 +115,7 @@ export const DOC_PAGES = [
         { p: "Показується лише те, що стосується обраної мережі. Solana (Magic Eden, LaunchMyNFT) — префікс `ar://` і завантаження в Arweave. EVM (OpenSea) — `ipfs://` або `https://`, без кнопки Arweave. Bitcoin Ordinals — файли йдуть в інскрипцію, поля префіксів приховані, роялті 0." },
         { p: "Профіль Експорту, мережа набору деплою і мережа набору маркетплейсу — одні й ті самі. Зміна на одній вкладці оновлює інші. Вже зібраний ZIP і гайд при цьому очищаються: зберіть їх знову." },
         { h2: "1 · Огляд" },
-        { p: "Паспорт серії: назва, ID, кількість, зерно, сценарій, двигун, сила референсу. У шляху новачка головна кнопка — «Почати серію»: вона пише файл і веде далі. «Зберегти пресет» і «Спін-оф» лишаються, коли шлях вимкнено. «Далі» теж зберігає нову або змінену серію. «Спін-оф» лишає риси й шаблон, ставить нове зерно — далі завантажте нову базову картинку." },
+        { p: "Паспорт серії: назва, ID, кількість, зерно, сценарій, двигун, сила референсу. У шляху новачка головна кнопка — «Почати серію»: вона пише файл і веде далі. «Зберегти пресет» і «Спін-оф» лишаються, коли шлях вимкнено. «Далі» зберігає змінену серію. Новий ID поверх уже відкритої вашої серії «Далі» лише попереджає. «Спін-оф» лишає риси й шаблон, ставить нове зерно — далі завантажте нову базову картинку." },
         { h2: "2 · Основа" },
         { p: "Завантаження або генерація з опису, галерея `input/`, призначення головної базової, Vision Assist. Видалення і заміна не стирають файл назавжди: він їде в кошик." },
         { h2: "3 · Конструктор" },
@@ -145,7 +145,7 @@ export const DOC_PAGES = [
         { p: "You only see what applies to the network you picked. Solana (Magic Eden, LaunchMyNFT) uses an `ar://` prefix and an Arweave upload. EVM (OpenSea) uses `ipfs://` or `https://`, and there is no Arweave button. Bitcoin Ordinals puts files into the inscription, hides the prefix fields and sets royalty to 0." },
         { p: "The Export profile, the deploy-kit network and the marketplace-kit network are the same choice. Changing one updates the others. A ZIP and guide you already built are cleared, because they belonged to the previous network — build them again." },
         { h2: "1 · Overview" },
-        { p: "The series passport: name, ID, supply, seed, scenario, engine, reference strength. On the beginner path the main button is Start series: it writes the file and moves on. Save preset and Spin-off stay when the path is off. Next also saves a new or changed series. Spin-off keeps the traits and the template, sets a new seed, and asks you to upload a new base image." },
+        { p: "The series passport: name, ID, supply, seed, scenario, engine, reference strength. On the beginner path the main button is Start series: it writes the file and moves on. Save preset and Spin-off stay when the path is off. Next saves a changed series. A new ID over an open series only makes Next warn. Spin-off keeps the traits and the template, sets a new seed, and asks you to upload a new base image." },
         { h2: "2 · Base" },
         { p: "Upload or generate from a description, browse `input/`, set the primary base image, run Vision Assist. Delete and replace do not destroy the file: it goes to the trash." },
         { h2: "3 · Constructor" },

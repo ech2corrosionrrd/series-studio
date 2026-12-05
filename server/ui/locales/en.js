@@ -38,7 +38,7 @@ export default {
   "home.hint.li4": "Seed — any word or number. The same seed always gives the same set of characters; change the seed and you get a new set.",
   "home.hint.li5": "Pick a scenario first. Hybrid is the usual path: the AI paints the frame, critical traits are a PNG layer. \"Apply the hybrid recommendation\" sets Kontext and strength 0.35 without changing the product default of 0.45 for other series.",
   "home.hint.li6": "Reference strength is how close the new pictures stay to the base: 0.1 — the AI improvises, 0.95 — almost a copy. The product default is 0.45. For large changes in hybrid, 0.35 is the better start. On the beginner path the full engine list on \"5 · Generate\" is hidden, but the switch \"Training run, free (mock, 0 cr)\" stays on screen.",
-  "home.hint.li7": "Press \"Start series · base →\". \"Save preset\" and \"Next · Base →\" stay when the beginner path is off: Next also saves a new or changed series.",
+  "home.hint.li7": "Press \"Start series · base →\". \"Save preset\" and \"Next · Base →\" stay when the beginner path is off: Next saves a changed series. If one of your series is already open and the ID is new, Next only warns.",
   "deploy.keys.li4": "For a rehearsal on the test network add `--devnet` to the upload command: it uses test SOL from faucet.solana.com, no real money is needed.",
   "deploy.pc.title": "Next, on this PC",
   "deploy.pc.help": "Build the kit above first. Then copy the commands and run them in a terminal on your computer. The studio runs none of them. Other networks stay in the network list; the usual path is Solana.",
