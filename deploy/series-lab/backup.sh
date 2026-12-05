@@ -6,7 +6,8 @@
 # Local retention: 48 hourly (ledger only, BACKUP_MODE=hourly) + 7 daily + 4 weekly
 # under /opt/series-lab/backups/. Hourly exists because the ledger holds payments.
 # Offsite: set BACKUP_RCLONE_REMOTE and BACKUP_PASSPHRASE in backup.env.
-# Offsite retention: BACKUP_REMOTE_KEEP_DAYS (default 60, 0 = keep everything).
+# Offsite retention: BACKUP_REMOTE_KEEP_DAYS (default 15, 0 = keep everything).
+# BACKUP_OFFSITE=0: a full local snapshot without the cloud copy (the deploy snapshot); the daily 03:15 run uploads.
 # Without those, snapshots stay on this server (same disk as the live db).
 set -euo pipefail
 
@@ -135,6 +136,14 @@ fi
 prune "$DEST/daily" 7
 prune "$DEST/weekly" 4
 
+if [ "${BACKUP_OFFSITE:-1}" = 0 ]; then
+  # Deploy snapshots stay on this disk: the cloud gets one copy a day (03:15), not one per deploy.
+  # «keep» leaves the flag and time of the last cloud copy as they were, so the offsite check and Admin stay right.
+  note "offsite skipped (BACKUP_OFFSITE=0) — local snapshot only"
+  note_status true full keep
+  exit 0
+fi
+
 remote=${BACKUP_RCLONE_REMOTE:-}
 if [ -z "$remote" ]; then
   note "offsite skipped (BACKUP_RCLONE_REMOTE empty) — copies are on this disk only"
@@ -161,9 +170,9 @@ tar -C "$slot" \
   -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_PASSPHRASE -out "$archive"
 "$rclone_bin" copy "$archive" "$remote" --retries 3
 note "offsite uploaded $(basename "$archive") -> $remote"
-# Хмарні копії накопичувались би вічно: лишаємо BACKUP_REMOTE_KEEP_DAYS днів (60; 0 = не чистити).
+# Хмарні копії накопичувались би вічно: лишаємо BACKUP_REMOTE_KEEP_DAYS днів (15; 0 = не чистити).
 # Чистимо лише наші users-*.tar.gz.enc і лише після вдалого завантаження (свіжа копія вже на місці).
-keep_days=${BACKUP_REMOTE_KEEP_DAYS:-60}
+keep_days=${BACKUP_REMOTE_KEEP_DAYS:-15}
 if [ "$keep_days" -gt 0 ] 2>/dev/null; then
   if "$rclone_bin" delete "$remote" --min-age "${keep_days}d" --include 'users-*.tar.gz.enc' >/dev/null 2>&1; then
     note "offsite pruned copies older than ${keep_days}d"

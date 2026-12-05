@@ -35,8 +35,8 @@ if [ ! -f "$BASE/backup.env" ]; then
 # Easiest: run deploy/series-lab/setup-offsite.sh (creates the remote and proves a round-trip).
 BACKUP_RCLONE_REMOTE=
 BACKUP_PASSPHRASE=
-# Days to keep copies in the cloud (default 60, 0 = keep everything).
-# BACKUP_REMOTE_KEEP_DAYS=60
+# Days to keep copies in the cloud (default 15, 0 = keep everything).
+# BACKUP_REMOTE_KEEP_DAYS=15
 # Alerts when a snapshot is missing, stale or does not open (optional).
 SERIES_TELEGRAM_BOT_TOKEN=
 SERIES_TELEGRAM_CHAT_ID=
@@ -80,6 +80,7 @@ REPORT
 chmod 644 /etc/cron.d/series-lab-report
 
 echo "cron installed: hourly ledger, 03:15 UTC full, freshness and disk every 6 h, offsite check 04:40, drill and cloud drill on Sundays"
-"$BASE/backup.sh"
+# the snapshot of a deploy stays on this disk; the cloud gets the daily 03:15 copy only
+BACKUP_OFFSITE=0 "$BASE/backup.sh"
 BACKUP_MODE=hourly "$BASE/backup.sh"
 "$BASE/verify-backup.sh" drill
