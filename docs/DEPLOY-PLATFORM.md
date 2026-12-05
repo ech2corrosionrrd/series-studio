@@ -63,6 +63,8 @@ REMOTE=series-r2 PROVIDER=Cloudflare ENDPOINT=https://<account-id>.r2.cloudflare
 
 Хмарні копії `users-*.tar.gz.enc` старші за `BACKUP_REMOTE_KEEP_DAYS` (15; `0` = не чистити, змінна в `backup.env`; до 05.12.2026 типово було 60) `backup.sh` видаляє сам, але лише після вдалого завантаження свіжої копії й лише файли з таким іменем. Статус для адмінки (`data-next/backup-status.json`) тепер має поле `offsiteAt` (час останньої вдалої хмарної копії); погодинний запуск його не скидає (раніше щогодини «Зовнішня копія» ставала «Ні»).
 
+**Правила самого bucket `w3ir-series-lab-backups`** (кабінет Cloudflare → R2 → bucket → Settings, перевірено 05.12.2026): Bucket Lock `retain-14-days` (усі об'єкти, 14 днів: свіжу копію не можна ні перезаписати, ні видалити, зокрема й скомпрометованим ключем; `rclone delete` такої копії дає `409 ObjectLockedByBucketPolicy`) і Lifecycle `delete-after-30-days` (запасна межа, якщо скрипт перестане чистити). Тож скрипт може видалити копію не раніше ніж через 14 днів, і `BACKUP_REMOTE_KEEP_DAYS` має бути більшим за 14. Ключ rclone має доступ лише до цього bucket (список bucket-ів дає 403, це нормально). Інші bucket-и акаунта (`w3ir-backups`, `gremlin-engage-backups`) належать іншим проєктам.
+
 Відновлення: `openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in users-YYYYMMDD-HHMM.tar.gz.enc | tar -xz`, потім знайдіть `users.db` у розпакованому й перевірте `PRAGMA integrity_check` (або `verify-backup.mjs`).
 
 ## Staging на `lab.w3ir.io`
