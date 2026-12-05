@@ -131,6 +131,21 @@ describe("beginner path in a real browser", { skip: CHROME ? false : "no Chrome/
     assert.equal(await page.locator("#tab-base").evaluate((el) => el.classList.contains("on")), true);
   });
 
+  it("Next with a new ID over the open project asks instead of starting another series", async () => {
+    await page.click('nav [data-tab="home"]');
+    await waitFor(async () => (await page.inputValue("#o-id")) === "beginner-path", { what: "the open series on Overview" });
+    await page.fill("#o-id", "beginner-other");
+    await page.click("#path-go");
+    await waitFor(async () => /ID змінено/.test(await page.textContent("#o-msg")), { what: "the ID-changed notice" });
+    assert.equal(await page.locator("#tab-home").evaluate((el) => el.classList.contains("on")), true, "the author stays on Overview");
+    const mine = (await studio.call("GET", "/api/projects")).json;
+    assert.equal(mine.active, "beginner-path.json", "no new project was started by Next");
+    assert.equal(mine.projects.some((p) => p.file === "beginner-other.json"), false);
+    await page.fill("#o-id", "beginner-path");
+    await page.click("#path-go");
+    await waitFor(async () => page.locator("#tab-base").evaluate((el) => el.classList.contains("on")), { what: "Base after putting the ID back" });
+  });
+
   it("uploads a base, builds texts on Next, and generates the pilot on mock", async () => {
     await page.selectOption("#base-role", { index: 0 });
     await page.setInputFiles("#base-file", { name: "primary.png", mimeType: "image/png", buffer: createMockPng({ seed: 11, title: "beginner" }) });
