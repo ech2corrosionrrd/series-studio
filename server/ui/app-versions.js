@@ -9,7 +9,7 @@ import { showToast } from "./app-account.js";
 import { $, api, lockGenerate, showTab, state, tipAttr } from "./app.js";
 import { scheduleWorkspaceSave } from "./app-export.js";
 import { loadGalleryDir, loadGalleryDir2, loadGallerySets, renderGallery, syncCompareSelect } from "./app-gallery.js";
-import { escapeHtml } from "./app-overview.js";
+import { escapeHtml, renderSteps } from "./app-overview.js";
 import { parseSseBuffer } from "./render-stream.js";
 
 /* ---------- Versions (re-renders never overwrite) ---------- */
@@ -536,6 +536,43 @@ export function setupGallery() {
   });
   $("v-lightbox-close")?.addEventListener("click", () => {
     if ($("v-lightbox")) $("v-lightbox").hidden = true;
+  });
+  $("v-keep-rest")?.addEventListener("click", async () => {
+    if (!state.galleryDir) return;
+    const status = $("v-redo-status");
+    // start from the marks on disk, not this page's copy: a mark set in another tab is never overwritten
+    let onDisk = state.galleryMarks || {};
+    try {
+      const cur = await api(`/api/marks?${new URLSearchParams({ dir: state.galleryDir })}`);
+      onDisk = cur?.marks || onDisk;
+    } catch {
+      /* fall back to the marks on screen */
+    }
+    const nextMarks = { ...onDisk };
+    let count = 0;
+    for (const img of state.galleryImages || []) {
+      const ed = Number(img.edition);
+      if (!Number.isFinite(ed) || ed === 0) continue;
+      const k = String(ed);
+      if (!nextMarks[k]) {
+        nextMarks[k] = "keep";
+        count += 1;
+      }
+    }
+    if (!count) return;
+    try {
+      const data = await api("/api/marks", {
+        method: "POST",
+        body: JSON.stringify({ dir: state.galleryDir, marks: nextMarks }),
+      });
+      state.galleryMarks = data.marks || nextMarks;
+      if (status) status.textContent = t("gallery.keepRest.done", { count });
+      renderGallery();
+      renderSteps();
+      scheduleWorkspaceSave({ lastSet: state.galleryDir });
+    } catch (e) {
+      if (status) status.textContent = e.message;
+    }
   });
   $("v-redo")?.addEventListener("click", () => {
     const marks = state.galleryMarks || {};

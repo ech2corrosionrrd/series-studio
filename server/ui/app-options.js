@@ -566,12 +566,28 @@ const HYBRID_ENGINE = "kontext";
 const HYBRID_STRENGTH = "0.35";
 const MODE_KEY = "series-lab-mode";
 
+export function paintBeginnerEngineBar() {
+  const cur = $("g-engine")?.value || $("o-engine")?.value || "kontext";
+  const isMock = cur === "mock";
+  const mockBtn = $("g-use-mock");
+  const realBtn = $("g-use-real");
+  if (mockBtn) {
+    mockBtn.classList.toggle("primary", isMock);
+    mockBtn.setAttribute("aria-pressed", isMock ? "true" : "false");
+  }
+  if (realBtn) {
+    realBtn.classList.toggle("primary", !isMock);
+    realBtn.setAttribute("aria-pressed", !isMock ? "true" : "false");
+  }
+}
+
 export function paintGenerateEcho() {
   const el = $("g-run-echo");
   if (!el) return;
   const engine = $("g-engine")?.value || $("o-engine")?.value || "—";
   const strength = $("g-strength")?.value || $("o-strength")?.value || "—";
   el.textContent = t("render.defaultsEcho", { engine, strength });
+  paintBeginnerEngineBar();
 }
 
 function currentSeriesMode() {
@@ -581,16 +597,36 @@ function currentSeriesMode() {
 export function paintSeriesMode() {
   const mode = currentSeriesMode();
   document.body.dataset.seriesMode = mode;
+  const isHybrid = mode === "hybrid";
+  const isLayers = mode === "layers";
   const steps = $("mode-hybrid-steps");
-  if (steps) steps.hidden = mode !== "hybrid";
+  if (steps) steps.hidden = !isHybrid;
   const apply = $("mode-apply");
-  if (apply) apply.hidden = mode !== "hybrid";
+  if (apply) apply.hidden = !isHybrid;
   const preview = $("g-hybrid-preview");
-  if (preview) preview.hidden = mode !== "hybrid";
+  if (preview) preview.hidden = !isHybrid;
+  const stepAi = $("g-step-ai-head");
+  if (stepAi) stepAi.hidden = !isHybrid;
+  const stepLayers = $("g-step-layers-head");
+  if (stepLayers) stepLayers.hidden = !isHybrid;
+  const layersOnlyNote = $("g-layers-only-note");
+  if (layersOnlyNote) layersOnlyNote.hidden = !isLayers;
+  const ctorModeNote = $("ctor-layers-mode-note");
+  if (ctorModeNote) ctorModeNote.hidden = !isLayers;
+  const ctorLayersTitle = $("ctor-layers-title");
+  if (ctorLayersTitle) {
+    const titleKey = isLayers ? "ctor.layers.titleRequired" : "ctor.layers.title";
+    ctorLayersTitle.setAttribute("data-i18n", titleKey);
+    ctorLayersTitle.textContent = t(titleKey);
+  }
+  const composeBtn = $("g-compose");
+  if (composeBtn) composeBtn.classList.toggle("primary", isLayers);
+  const gotoCompose = $("g-goto-compose");
+  if (gotoCompose && !isHybrid) gotoCompose.hidden = true;
   const note = $("mode-note");
   if (note) {
-    if (mode !== "hybrid") delete note.dataset.applied;
-    note.textContent = note.dataset.applied === "1" && mode === "hybrid" ? t("mode.applied") : t(`mode.note.${mode}`);
+    if (!isHybrid) delete note.dataset.applied;
+    note.textContent = note.dataset.applied === "1" && isHybrid ? t("mode.applied") : t(`mode.note.${mode}`);
   }
   paintGenerateEcho();
 }
@@ -632,8 +668,13 @@ function ctorSnap() {
   }
 }
 let saveCtorImpl = null;
+let saveOverviewImpl = null;
 export async function saveCtorDraft() {
   if (typeof saveCtorImpl === "function") return saveCtorImpl();
+  return null;
+}
+export async function saveOverviewDraft(targetTab = "base") {
+  if (typeof saveOverviewImpl === "function") return saveOverviewImpl(targetTab);
   return null;
 }
 
@@ -642,6 +683,12 @@ export function ctorUnsaved() {
   if (!id) return false;
   if (!state.presets?.some((p) => p.file === `${id}.json`)) return true; // never saved: there is nothing to build from
   return ctorSnapshot !== null && ctorSnap() !== ctorSnapshot;
+}
+
+export function overviewUnsaved() {
+  syncCtorFromOverview();
+  if (identityIssues().length > 0) return true;
+  return ctorUnsaved();
 }
 
 export function fillConstructor(preset) {
@@ -993,24 +1040,54 @@ export function setupOverview() {
       $("o-msg").className = "small err-msg";
     }
   });
-  $("o-start")?.addEventListener("click", async () => {
+  async function startOrSaveOverview(targetTab = "base", { allowFresh = true } = {}) {
     const prevDraft = state.draftFull ? JSON.parse(JSON.stringify(state.draftFull)) : null;
     let fresh = false;
     try {
-      state.afterSaveTab = "base";
-      fresh = beginFreshSeries();
-      await saveOverviewPreset();
-      if (fresh && $("o-msg")) $("o-msg").textContent = `${$("o-msg").textContent} · ${t("home.start.fresh")}`;
-      showTab("base");
+      state.afterSaveTab = targetTab;
+      fresh = allowFresh ? beginFreshSeries() : false;
+      const data = await saveOverviewPreset();
+      const willReload = Boolean(data?.project?.new && state.assetsPerProject);
+      if (!willReload) {
+        if (fresh && $("o-msg")) $("o-msg").textContent = `${$("o-msg").textContent} · ${t("home.start.fresh")}`;
+        if (targetTab) showTab(targetTab);
+      }
+      return { saved: true, reloaded: willReload };
     } catch (e) {
       if (fresh && prevDraft && state.projectConfirm) {
         fillConstructor(prevDraft);
       }
-      $("o-msg").textContent = e.message;
-      $("o-msg").className = "small err-msg";
+      if ($("o-msg")) {
+        $("o-msg").textContent = e.message;
+        $("o-msg").className = "small err-msg";
+      }
+      throw e;
     } finally {
       state.afterSaveTab = "";
     }
+  }
+  /**
+   * "Next" on Overview saves what was typed, but it must never silently start a new series over the one in the editor:
+   * a new ID while another saved series is open is a choice ("Start series" or "Save preset"), so it only asks.
+   */
+  async function saveOverviewForNext(targetTab = "base") {
+    syncCtorFromOverview();
+    const id = $("o-id").value.trim() || slugifyId($("o-name").value.trim());
+    const openId = state.draftFull?.id || "";
+    const isSaved = (x) => Boolean(x) && (state.presets || []).some((p) => p.file === `${x}.json`);
+    if (id && openId && id !== openId && isSaved(openId) && !isSaved(id)) {
+      const err = new Error(t("home.next.idChanged", { id, open: openId }));
+      if ($("o-msg")) {
+        $("o-msg").textContent = err.message;
+        $("o-msg").className = "small err-msg";
+      }
+      throw err;
+    }
+    return startOrSaveOverview(targetTab, { allowFresh: !isSaved(openId) });
+  }
+  saveOverviewImpl = saveOverviewForNext;
+  $("o-start")?.addEventListener("click", () => {
+    startOrSaveOverview("base").catch(() => {});
   });
   $("o-spin")?.addEventListener("click", async () => {
     try {
@@ -1045,8 +1122,16 @@ export function setupOverview() {
       $("o-msg").className = "small err-msg";
     }
   });
-  $("o-next")?.addEventListener("click", () => {
+  $("o-next")?.addEventListener("click", async () => {
     syncCtorFromOverview();
+    if (overviewUnsaved()) {
+      try {
+        await saveOverviewForNext("base");
+      } catch {
+        /* message already displayed in #o-msg */
+      }
+      return;
+    }
     showTab("base");
   });
 }

@@ -220,6 +220,8 @@ export function lockGenerate(locked) {
   if (!run) return;
   run.disabled = Boolean(locked);
   run.classList.toggle("primary", !locked);
+  const est = $("g-estimate");
+  if (est) est.classList.toggle("primary", Boolean(locked));
 }
 
 async function ensureGalleryLoaded() {
@@ -468,6 +470,8 @@ export async function renderProjects(prefetched = null) {
   state.assetsPerProject = Boolean(data.assetsPerProject);
   state.activeProject = data.active || null;
   state.projectFiles = new Set((data.projects || []).map((p) => p.file));
+  const card = $("projects-card");
+  if (card) card.dataset.empty = data.projects?.length || data.deleted?.length ? "0" : "1";
   const q = data.quota || {};
   const quota = $("projects-quota");
   if (quota) {

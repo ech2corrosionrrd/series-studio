@@ -208,6 +208,12 @@ export function renderGallery() {
     redoBtn.setAttribute("data-i18n-tip", "gallery.redo.btn.tip"); // the text carries a count, the tip is translated by key
     redoBtn.textContent = t("gallery.redo.btn", { count: Object.values(marks).filter((v) => v === "redo").length });
   }
+  const unmarkedCount = images.filter((img) => Number(img.edition) !== 0 && !marks[String(img.edition)]).length;
+  const keepRestBtn = $("v-keep-rest");
+  if (keepRestBtn) {
+    keepRestBtn.textContent = t("gallery.keepRest.btn", { count: unmarkedCount });
+    keepRestBtn.disabled = unmarkedCount === 0;
+  }
   const dir = state.galleryDir || "";
   const dir2 = state.galleryDir2 || "";
   const comparing = Boolean(dir2 && dir2 !== dir);

@@ -95,7 +95,7 @@
   <!-- 1. OVERVIEW -->
   <section id="tab-home" class="tab on">
     <h1 data-i18n="home.h1">Огляд колекції</h1>
-    <div class="card" id="projects-card">
+    <div class="card" id="projects-card" data-empty="1">
       <h3 data-i18n="projects.title">Мої проєкти</h3>
       <p class="muted small" data-i18n="projects.hint"></p>
       <p id="projects-quota" class="small" role="status"></p>
@@ -132,9 +132,9 @@
       </ol>
       <div class="actions">
         <button type="button" id="mode-apply" class="btn" data-i18n="mode.apply">Застосувати рекомендацію гібриду</button>
-        <button type="button" class="btn small" data-goto-tab="base" data-i18n="mode.go.base">Основа</button>
-        <button type="button" class="btn small" data-goto-tab="ctor" data-i18n="mode.go.ctor">Конструктор</button>
-        <button type="button" class="btn small" data-goto-tab="render" data-i18n="mode.go.render">Генерація</button>
+        <button type="button" class="btn small adv-only" data-goto-tab="base" data-i18n="mode.go.base">Основа</button>
+        <button type="button" class="btn small adv-only" data-goto-tab="ctor" data-i18n="mode.go.ctor">Конструктор</button>
+        <button type="button" class="btn small adv-only" data-goto-tab="render" data-i18n="mode.go.render">Генерація</button>
       </div>
       <p id="mode-note" class="small" role="status"></p>
     </div>
@@ -194,12 +194,12 @@
       <div class="actions">
         <button type="button" id="o-start" class="btn primary" data-i18n="home.start">Почати серію · основа →</button>
         <button type="button" id="o-save" class="btn" data-i18n="home.save">Зберегти пресет</button>
-        <button type="button" id="o-spin" class="btn" data-i18n="home.spin">Спін-оф</button>
-        <button type="button" id="o-next" class="btn" data-i18n="home.next">Далі · Основа →</button>
+        <button type="button" id="o-spin" class="btn adv-only" data-i18n="home.spin">Спін-оф</button>
+        <button type="button" id="o-next" class="btn adv-only" data-i18n="home.next">Далі · Основа →</button>
         <span id="o-msg" class="small" role="status"></span>
       </div>
     </div>
-    <div class="card" id="stages-guide">
+    <div class="card adv-only" id="stages-guide">
       <h3 data-i18n="stages.title">Послідовність етапів</h3>
       <p class="muted small" data-i18n="stages.help"></p>
       <ol class="stages-ol">
@@ -473,7 +473,7 @@
       </div>
       <p id="opt-empty" class="muted small" data-i18n="ctor.options.empty"></p>
       <div id="ctor-layers" class="card small u-mt-12">
-        <b data-i18n="ctor.layers.title">Свої готові PNG-шари (необов'язково)</b>
+        <b id="ctor-layers-title" data-i18n="ctor.layers.title">Свої готові PNG-шари (необов'язково)</b>
         <p class="muted small u-my-4" data-i18n="ctor.layers.help"></p>
         <div class="actions">
           <input type="file" id="ctor-layers-file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
@@ -503,6 +503,7 @@
     <!-- Step 3: what changes between NFTs and what stays -->
     <div class="card step-card" id="ctor-change-card">
       <div class="step-head"><span class="step-no" aria-hidden="true"></span><h3 data-i18n="ctor.step3.title">Що змінюється, а що ні</h3></div>
+      <p id="ctor-layers-mode-note" class="mode-banner" hidden data-i18n="ctor.layers.modeNote"></p>
       <p class="muted small" data-i18n="ctor.step3.help"></p>
       <div id="pack-checklist-wrap" class="pack-checklist-wrap" hidden>
         <h4 data-i18n="ctor.packs.checklistTitle">Які риси різні в кожного NFT</h4>
@@ -691,7 +692,7 @@
     </details>
 
     <div class="actions u-mt-16">
-      <button type="button" id="r-next" class="btn primary" data-goto-tab="render" data-i18n="recipes.next">Далі · Генерація →</button>
+      <button type="button" id="r-next" class="btn primary" data-i18n="recipes.next">Далі · Генерація →</button>
     </div>
   </section>
 
@@ -711,8 +712,15 @@
       <button type="button" class="btn small" data-goto-tab="recipes" data-i18n="render.needRecipes.go"></button>
     </div>
     <div class="grid2">
-      <div class="card form">
+      <div class="card form g-left-card">
+        <div id="g-ai-block">
+        <p id="g-layers-only-note" class="mode-banner" hidden data-i18n="render.layersOnly.note"></p>
+        <h3 id="g-step-ai-head" class="render-step-title" hidden data-i18n="render.step1.hybrid">Крок 1 · Намалювати основу кадрів (ШІ)</h3>
         <p id="g-run-echo" class="small" role="status"></p>
+        <div class="beginner-engine-bar beginner-only">
+          <button type="button" id="g-use-mock" class="btn small" data-i18n="render.beginner.mock">Тренажер безкоштовно (mock · 0 кр)</button>
+          <button type="button" id="g-use-real" class="btn small primary" data-i18n="render.beginner.real">Робочий рушій серії</button>
+        </div>
         <div id="g-run-advanced" class="adv-only">
         <label><span data-i18n="render.engine">Двигун</span>
           <select id="g-engine">
@@ -781,11 +789,13 @@
             <span data-i18n="render.sel.force">Force regenerate even if file exists</span></label>
         </fieldset>
         <div class="actions">
-          <button type="button" id="g-pilots" class="btn primary"></button>
-          <button type="button" id="g-estimate" class="btn" data-i18n="render.estimate">Estimate (free)</button>
+          <button type="button" id="g-pilots" class="btn adv-only"></button>
+          <button type="button" id="g-estimate" class="btn primary" data-i18n="render.estimate">Estimate (free)</button>
           <button type="button" id="g-run" class="btn" disabled data-i18n="render.run">Generate…</button>
         </div>
+        </div>
         <div class="card u-mt-12" id="g-layers">
+          <h4 id="g-step-layers-head" class="render-step-title" hidden data-i18n="render.step2.hybrid">Крок 2 · Перевірити кадри 1–3 і скласти шари PNG</h4>
           <h3 data-i18n="render.layers.h">PNG layers</h3>
           <div class="hint"><p data-i18n="render.layers.critical"></p></div>
           <div id="g-hybrid-preview" class="small" hidden>
@@ -856,7 +866,10 @@
         <div id="g-result" hidden>
           <h3 data-i18n="render.result">Result</h3>
           <div id="g-thumbs" class="thumbs"></div>
-          <button type="button" id="g-open-gallery" class="btn" data-i18n="render.openGallery">View in Review →</button>
+          <div class="actions">
+            <button type="button" id="g-goto-compose" class="btn primary" hidden data-i18n="render.gotoCompose">До кроку 2 · Скласти шари ↓</button>
+            <button type="button" id="g-open-gallery" class="btn" data-i18n="render.openGallery">View in Review →</button>
+          </div>
         </div>
       </div>
     </div>
@@ -896,7 +909,8 @@
         <input type="checkbox" id="v-similarity">
         <span data-i18n="gallery.similarity.toggle">Схожість до бази</span>
       </label>
-      <button type="button" id="v-redo" class="btn" data-i18n="gallery.redoMarked">Redo marked…</button>
+      <button type="button" id="v-keep-rest" class="btn small"></button>
+      <button type="button" id="v-redo" class="btn adv-only" data-i18n="gallery.redoMarked">Redo marked…</button>
       <button type="button" id="v-quick-redo" class="btn primary" data-i18n="gallery.redo.btn">↻ Перегенерувати відхилені</button>
       <span id="v-redo-status" class="small muted"></span>
       <button type="button" id="v-publish" class="btn small public-only" hidden data-i18n="publish.btn">🌐 Опублікувати колекцію</button>
@@ -950,6 +964,9 @@
       <p class="muted small" data-i18n="gallery.aside.hint"></p>
       <div id="v-aside-list" class="aside-list"></div>
     </div>
+    <div class="actions u-mt-16">
+      <button type="button" id="v-next" class="btn primary" data-goto-tab="export" data-i18n="gallery.next">Далі · Експорт →</button>
+    </div>
     <div id="v-lightbox" class="lightbox" role="dialog" aria-modal="true" data-esc-close hidden>
       <img id="v-lightbox-img" alt="">
       <button type="button" id="v-lightbox-close" class="btn" data-i18n-aria="a11y.close" aria-label="Закрити" data-i18n-tip="ctrl.v-lightbox-close.tip">✕</button>
@@ -973,26 +990,7 @@
       </details>
     </div>
     <div class="card">
-      <h2 data-i18n="export.release.h2">Архів випуску</h2>
-      <p class="muted small" data-i18n="export.release.hint">Один пакет: лише позначені keep, метадані OpenSea, чекліст попереду. Інші формати нижче.</p>
-      <p id="x-price" class="small muted"></p>
-      <div class="actions">
-        <button type="button" id="x-preflight" class="btn" data-i18n="preflight.run">Перевірити архів</button>
-        <button type="button" id="x-release" class="btn primary" data-i18n="export.release.run">Зібрати архів випуску</button>
-        <span id="x-release-msg" class="small"></span>
-        <a id="x-release-dl" class="btn" href="#" download hidden data-i18n="export.bundle.download">Завантажити ZIP</a>
-        <a id="x-release-next" class="btn primary" href="#" target="_blank" rel="noopener noreferrer" hidden data-i18n="export.release.next" data-i18n-tip="export.release.next.tip">Далі · портал запуску →</a>
-      </div>
-      <ul id="x-release-list" class="checklist"></ul>
-      <div id="x-preflight-report" class="preflight-report" hidden>
-        <div class="preflight-head">
-          <span id="x-preflight-badge" class="preflight-badge" role="status"></span>
-          <button type="button" id="x-preflight-copy" class="btn small" data-i18n="preflight.copy">Копіювати як текст</button>
-        </div>
-        <div id="x-preflight-groups"></div>
-      </div>
-    </div>
-    <div class="card">
+      <h2 data-i18n="export.step1.title">1 · Архів і готовність до випуску</h2>
       <label class="small"><span data-i18n="export.archive">Архів</span>
         <select id="x-file"></select>
       </label>
@@ -1000,15 +998,32 @@
         <a id="x-json" class="btn" href="#" download data-i18n="export.json">⬇ Архів JSON</a>
         <button type="button" id="x-csv" class="btn" data-i18n="export.csv">⬇ Промпти CSV</button>
         <button type="button" id="x-txt" class="btn" data-i18n="export.txt">⬇ Промпти TXT</button>
-        <button type="button" id="x-manifest-csv" class="btn primary" data-i18n="export.manifest.csv">Маніфест CSV</button>
+        <button type="button" id="x-manifest-csv" class="btn" data-i18n="export.manifest.csv">Маніфест CSV</button>
         <span id="x-msg" class="small"></span>
       </div>
       <p class="muted small u-mt-12" data-i18n="export.note"></p>
+      <div class="u-sep-top-14">
+        <h3 data-i18n="export.checklist.title">Чекліст NFT</h3>
+        <p class="muted small" data-i18n="export.checklist.help"></p>
+        <div class="actions">
+          <button type="button" id="x-checklist" class="btn primary" data-i18n="export.checklist.run">Перевірити чекліст</button>
+          <span id="x-checklist-msg" class="small" role="status"></span>
+        </div>
+        <ul id="x-checklist-list" class="checklist u-mt-12"></ul>
+        <div id="x-visibility-wrap" class="u-mt-12" hidden>
+          <label class="small row">
+            <input type="checkbox" id="x-visibility-ack">
+            <span data-i18n="export.visibility.ack">Я знаю, що риси на кадрах не перевірено зором</span>
+          </label>
+          <p class="muted small" data-i18n="export.visibility.help"></p>
+        </div>
+      </div>
     </div>
 
     <div class="card u-mt-16">
       <h2 data-i18n="export.bundle.title">ZIP до мінту</h2>
       <p class="muted small" data-i18n="export.bundle.help"></p>
+      <p id="x-price" class="small muted"></p>
       <div class="grid-2">
         <label class="small"><span data-i18n="export.profile.label">Launchpad Profile</span>
           <select id="x-profile">
@@ -1057,12 +1072,20 @@
         <label class="small"><input type="checkbox" id="x-onlyKeep" checked /> <span data-i18n="export.bundle.onlyKeep">Лише позначені «Лишити»</span></label>
         <label class="small"><input type="checkbox" id="x-zero-index" /> <span data-i18n="export.zeroIndex.label">Нумерація з нуля (0.png, 0.json)</span></label>
         <label class="small"><input type="checkbox" id="x-upscale" /> <span data-i18n="export.bundle.upscale">Збільшити 2×</span></label>
+        <button type="button" id="x-preflight" class="btn" data-i18n="preflight.run">Перевірити архів</button>
         <button type="button" id="x-bundle" class="btn primary" data-i18n="export.bundle.build">Зібрати ZIP</button>
         <button type="button" id="x-provenance" class="btn adv-only" data-i18n="export.provenance.btn">Хеш походження (provenance)</button>
         <button type="button" id="x-dataset" class="btn adv-only" data-i18n="export.dataset.btn">Датасет для донавчання (LoRA)</button>
         <button type="button" id="x-showcase" class="btn" data-i18n="export.showcase.btn">Вітрина і рідкість (HTML)</button>
         <a id="x-download" class="btn" href="#" download hidden data-i18n="export.bundle.download">⬇ Download ZIP</a>
         <span id="x-bundle-msg" class="small" role="status"></span>
+      </div>
+      <div id="x-preflight-report" class="preflight-report" hidden>
+        <div class="preflight-head">
+          <span id="x-preflight-badge" class="preflight-badge" role="status"></span>
+          <button type="button" id="x-preflight-copy" class="btn small" data-i18n="preflight.copy">Копіювати як текст</button>
+        </div>
+        <div id="x-preflight-groups"></div>
       </div>
       <p id="x-genesis-note" class="muted small u-mt-8" role="status" hidden></p>
       <div id="x-prov-result" class="card small" style="margin-top:10px; display:none; background:rgba(99,102,241,0.06); border:1px solid rgba(99,102,241,0.2)">
@@ -1103,6 +1126,18 @@
       </div>
     </div>
 
+    <div class="card adv-only">
+      <h2 data-i18n="export.release.h2">Архів випуску</h2>
+      <p class="muted small" data-i18n="export.release.hint"></p>
+      <div class="actions">
+        <button type="button" id="x-release" class="btn primary" data-i18n="export.release.run">Зібрати архів випуску</button>
+        <span id="x-release-msg" class="small"></span>
+        <a id="x-release-dl" class="btn" href="#" download hidden data-i18n="export.bundle.download">Завантажити ZIP</a>
+        <a id="x-release-next" class="btn primary" href="#" target="_blank" rel="noopener noreferrer" hidden data-i18n="export.release.next" data-i18n-tip="export.release.next.tip">Далі · портал запуску →</a>
+      </div>
+      <ul id="x-release-list" class="checklist"></ul>
+    </div>
+
     <div class="card u-card-green">
       <h2 class="release-hub-title" data-i18n="release.hub.title">Центр випуску</h2>
       <p class="muted small" data-i18n="release.hub.help"></p>
@@ -1117,24 +1152,10 @@
       </div>
     </div>
 
-    <div class="card u-mt-16">
-      <h2 data-i18n="export.checklist.title">Чекліст NFT</h2>
-      <p class="muted small" data-i18n="export.checklist.help"></p>
-      <div class="actions">
-        <button type="button" id="x-checklist" class="btn" data-i18n="export.checklist.run">Перевірити чекліст</button>
-        <span id="x-checklist-msg" class="small" role="status"></span>
-      </div>
-      <ul id="x-checklist-list" class="checklist u-mt-12"></ul>
-      <div id="x-visibility-wrap" class="u-mt-12" hidden>
-        <label class="small row">
-          <input type="checkbox" id="x-visibility-ack">
-          <span data-i18n="export.visibility.ack">Я знаю, що риси на кадрах не перевірено зором</span>
-        </label>
-        <p class="muted small" data-i18n="export.visibility.help"></p>
-      </div>
-    </div>
-
     <div class="hint"><p data-i18n="export.after"></p></div>
+    <div class="actions u-mt-16">
+      <button type="button" id="x-next-deploy" class="btn primary" data-goto-tab="deploy" data-i18n="export.nextDeploy">Далі · Набір деплою →</button>
+    </div>
 
 
   </section>
@@ -1143,24 +1164,8 @@
   <section id="tab-deploy" class="tab">
     <h1 data-i18n="deploy.h1">Набір деплою</h1>
     <div class="hint"><p data-i18n="deploy.hint"></p></div>
-    <div class="card" id="d-pc">
-      <h2 data-i18n="deploy.pc.title">Далі на цьому ПК</h2>
-      <p class="muted small" data-i18n="deploy.pc.help"></p>
-      <ol class="guide">
-        <li data-i18n="deploy.pc.li1"></li>
-        <li data-i18n="deploy.pc.li2"></li>
-      </ol>
-      <div id="d-commands" class="card small u-mt-10">
-        <b data-i18n="deploy.commands.title">Готові команди для вашого ПК</b>
-        <p class="muted u-my-4" data-i18n="deploy.commands.help"></p>
-        <pre id="d-commands-text" class="log small u-pre-340"></pre>
-        <div class="actions">
-          <button type="button" id="d-commands-copy" class="btn small" data-i18n="deploy.commands.copy">Копіювати все</button>
-          <span id="d-commands-msg" class="small muted" role="status"></span>
-        </div>
-      </div>
-    </div>
     <div class="card">
+      <h2 data-i18n="deploy.step1.title">1 · Зберіть ZIP набору деплою</h2>
       <p class="muted small" data-i18n="deploy.help"></p>
       <p id="d-price" class="small muted"></p>
       <div class="grid2">
@@ -1246,6 +1251,26 @@
         <span id="d-msg" class="small" role="status"></span>
       </div>
       <pre id="d-guide" class="log small preflight" hidden></pre>
+    </div>
+    <div class="card" id="d-pc">
+      <h2 data-i18n="deploy.pc.title">Далі на цьому ПК</h2>
+      <p class="muted small" data-i18n="deploy.pc.help"></p>
+      <ol class="guide">
+        <li data-i18n="deploy.pc.li1"></li>
+        <li data-i18n="deploy.pc.li2"></li>
+      </ol>
+      <div id="d-commands" class="card small u-mt-10">
+        <b data-i18n="deploy.commands.title">Готові команди для вашого ПК</b>
+        <p class="muted u-my-4" data-i18n="deploy.commands.help"></p>
+        <pre id="d-commands-text" class="log small u-pre-340"></pre>
+        <div class="actions">
+          <button type="button" id="d-commands-copy" class="btn small" data-i18n="deploy.commands.copy">Копіювати все</button>
+          <span id="d-commands-msg" class="small muted" role="status"></span>
+        </div>
+      </div>
+    </div>
+    <div class="actions u-mt-16">
+      <button type="button" id="d-next-market" class="btn primary" data-goto-tab="market" data-i18n="deploy.nextMarket">Далі · Набір маркетплейсу →</button>
     </div>
   </section>
 

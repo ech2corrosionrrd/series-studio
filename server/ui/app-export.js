@@ -8,9 +8,9 @@ import { applyTips, getLocale, hasKey, t } from "./i18n.js";
 import { showToast } from "./app-account.js";
 import { $, api, showTab, state } from "./app.js";
 import { loadGalleryDir } from "./app-gallery.js";
-import { ctorUnsaved, saveCtorDraft, syncCtorFromOverview } from "./app-options.js";
+import { ctorUnsaved, overviewUnsaved, saveCtorDraft, saveOverviewDraft, syncCtorFromOverview } from "./app-options.js";
 import { escapeHtml } from "./app-overview.js";
-import { syncActiveSeries, updateJsonLink } from "./app-recipes.js";
+import { ensureCurrentRecipesBuilt, syncActiveSeries, updateJsonLink } from "./app-recipes.js";
 import { authorshipFromForm, provMessage } from "./app-versions.js";
 
 /* ---------- Export + workspace + checklist ---------- */
@@ -74,6 +74,14 @@ export function renderPath(activeTab) {
   go.hidden = false;
   go.textContent = t("path.next", { step: t(`nav.${next}`) });
   go.onclick = async () => {
+    if (activeTab === "home" && overviewUnsaved()) {
+      try {
+        await saveOverviewDraft(next);
+      } catch {
+        /* error already shown in #o-msg */
+      }
+      return;
+    }
     if (activeTab === "ctor" && ctorUnsaved()) {
       try {
         await saveCtorDraft();
@@ -82,6 +90,14 @@ export function renderPath(activeTab) {
           $("ctor-msg").textContent = e.message;
           $("ctor-msg").className = "small err-msg";
         }
+        return;
+      }
+    }
+    if (activeTab === "recipes") {
+      try {
+        await ensureCurrentRecipesBuilt();
+      } catch (e) {
+        showToast(e.message);
         return;
       }
     }

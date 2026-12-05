@@ -94,6 +94,10 @@ async function applyGenerateOutcome(settled, ui) {
   if (progressText && state.hasLayers && lastDone.set && Number(lastDone.count) > 0) {
     progressText.textContent += ` · ${t("render.layers.afterGen")}`;
   }
+  const gotoCompose = $("g-goto-compose");
+  if (gotoCompose) {
+    gotoCompose.hidden = !(state.hasLayers && lastDone.set && Number(lastDone.count) > 0 && document.body.dataset.seriesMode === "hybrid");
+  }
   if (progressText && lastDone.stopped) {
     if (lastDone.stopped === "stopped") {
       progressText.textContent = t("render.stoppedByUser");
@@ -445,6 +449,7 @@ export function setupRender() {
         scheduleWorkspaceSave({ lastSet: composedSet });
         await loadGallerySets();
         if ($("g-result")) $("g-result").hidden = false;
+        if ($("g-goto-compose")) $("g-goto-compose").hidden = true;
       }
       refreshAccount();
       if (data.mode === "overlay") fillComposeOver();
@@ -745,6 +750,23 @@ export function setupRender() {
         lockGenerate(true);
       }
     }
+  });
+  $("g-goto-compose")?.addEventListener("click", () => {
+    $("g-layers")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("g-use-mock")?.addEventListener("click", () => {
+    const sel = $("g-engine");
+    if (!sel) return;
+    if (sel.value !== "mock") state.savedRealEngine = sel.value;
+    sel.value = "mock";
+    sel.dispatchEvent(new Event("change"));
+  });
+  $("g-use-real")?.addEventListener("click", () => {
+    const sel = $("g-engine");
+    if (!sel) return;
+    const real = state.savedRealEngine || ($("o-engine")?.value && $("o-engine").value !== "mock" ? $("o-engine").value : "kontext");
+    if ([...sel.options].some((o) => o.value === real)) sel.value = real;
+    sel.dispatchEvent(new Event("change"));
   });
   $("g-open-gallery")?.addEventListener("click", () => showTab("gallery"));
 }

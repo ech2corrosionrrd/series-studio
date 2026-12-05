@@ -75,6 +75,14 @@ body.no-hints .hint { display: none; }
 .step-no::before { content: counter(step); }
 /* "Шлях новачка": advanced blocks are hidden (a display:none step does not take a number) */
 body.beginner-on .adv-only { display: none !important; }
+body:not(.beginner-on) .beginner-only { display: none !important; }
+body.beginner-on #projects-card[data-empty="1"] { display: none !important; }
+body[data-series-mode="layers"] #ctor-layers { border-color: var(--accent); box-shadow: 0 0 0 1px #c77dff44 inset; }
+body[data-series-mode="layers"] .g-left-card { display: flex; flex-direction: column; }
+body[data-series-mode="layers"] #g-layers { order: -1; margin-top: 0 !important; margin-bottom: 14px; border-color: var(--accent); }
+.beginner-engine-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+.render-step-title { margin: 0 0 8px; font-size: 15px; color: var(--accent2); font-weight: 700; }
+.mode-banner { padding: 8px 12px; border-radius: 10px; background: #7ad7ff12; border: 1px solid #7ad7ff33; font-size: 13px; margin: 8px 0 12px; }
 .step-head { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; flex-wrap: wrap; }
 .step-head h3 { margin: 0; }
 .step-no { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
