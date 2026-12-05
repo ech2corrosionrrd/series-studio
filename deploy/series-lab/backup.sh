@@ -7,7 +7,9 @@
 # under /opt/series-lab/backups/. Hourly exists because the ledger holds payments.
 # Offsite: set BACKUP_RCLONE_REMOTE and BACKUP_PASSPHRASE in backup.env.
 # Offsite retention: BACKUP_REMOTE_KEEP_DAYS (default 15, 0 = keep everything).
-# BACKUP_OFFSITE=0: a full local snapshot without the cloud copy; the daily 03:15 run uploads.
+# BACKUP_OFFSITE=0: this invocation skips the cloud upload and keeps the previous offsite status.
+# The daily 03:15 cron is this same script, so do not set the variable in backup.env: that file is
+# sourced on every run and the daily upload would stop. Prefix a single command if you need it.
 # BACKUP_MODE=deploy: the snapshot taken on every deploy. Its own folder backups/deploy/ (BACKUP_DEPLOY_KEEP, default 5),
 # so deploys never push the daily copies out of their 7 slots; never uploaded, no weekly copy.
 # Without those, snapshots stay on this server (same disk as the live db).
@@ -151,7 +153,7 @@ prune "$DEST/daily" 7
 prune "$DEST/weekly" 4
 
 if [ "${BACKUP_OFFSITE:-1}" = 0 ]; then
-  # Deploy snapshots stay on this disk: the cloud gets one copy a day (03:15), not one per deploy.
+  # Daily/full path only: deploy mode has already returned. Skipping here skips the 03:15 cloud copy.
   # «keep» leaves the flag and time of the last cloud copy as they were, so the offsite check and Admin stay right.
   note "offsite skipped (BACKUP_OFFSITE=0) — local snapshot only"
   note_status true full keep

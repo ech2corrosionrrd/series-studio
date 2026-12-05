@@ -116,13 +116,13 @@ docker build -t series-lab:local .
 
 https://studio.w3ir.io і https://series-lab.pages.dev — статичні файли з `dist/site`. Workflow `.github/workflows/deploy-site.yml` викладає їх, коли змінюються тексти сайту. У цього сайту немає `/health` майстерні, ключів і генерації.
 
-`health.yml` опитує три різні адреси, не одну майстерню:
+`health.yml` опитує три хости з GitHub, не з VPS:
 
-- `lab.w3ir.io/health` — процес майстерні, якщо staging стоїть;
-- `studio.w3ir.io/` — HTML лендінгу, не `/health`;
+- `lab.w3ir.io/health` — процес майстерні, якщо staging стоїть; ця адреса в workflow уже є;
+- `studio.w3ir.io` — лендінг `/`, `/en/`, `/guide/` (очікується `200`), неіснуючий шлях (`404`) і заголовки CSP, `X-Frame-Options: DENY`, `nosniff`; окремого `/health` у сайту немає;
 - `gen.w3ir.io/health` — інший сервіс у тому самому workflow, не Series Lab.
 
-Свій хост майстерні в цей workflow додають окремо, коли він уже відповідає. Розклад GitHub запізнюється, тому з 05.12.2026 ті самі адреси майстерні й лендінгу кожні 5 хв перевіряє ще й UptimeRobot ([DEPLOY.md](./DEPLOY.md)).
+Розклад GitHub запізнюється і вимикається після 60 днів без активності в репозиторії. З 05.12.2026 UptimeRobot кожні 5 хв перевіряє інший набір: `lab.w3ir.io/health`, `lab.w3ir.io/login` і `studio.w3ir.io/` (`gen.w3ir.io/health` там був і раніше). Сторінки `/en/` і `/guide/`, відповідь `404` і заголовки безпеки лишаються перевіркою `health.yml`. Повний опис — [DEPLOY.md](./DEPLOY.md).
 
 ## Зовнішнє тестування з ПК (не хостинг)
 
