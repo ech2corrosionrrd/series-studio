@@ -31,7 +31,7 @@
 | Method | Path | Опис |
 |--------|------|------|
 | GET | `/api/presets` | список пресетів |
-| GET | `/api/preset?file=` | повний пресет і `rev` (16 символів SHA-1 вмісту файлу): клієнт повертає її як `baseRev` у `/api/preset/save`, щоб зміна з іншої вкладки не пропала мовчки |
+| GET | `/api/preset?file=` | повний пресет і `rev` (16 символів SHA-1 вмісту файлу): клієнт повертає її як `baseRev` у `/api/preset/save`, щоб зміна з іншої вкладки не пропала мовчки; немає такого пресету — 404 |
 | POST | `/api/validate` | body `{ file }` або `{ preset }` |
 | POST | `/api/preset/save` | записати `presets/<id>.json`; новий проєкт понад безкоштовні: `402` з `code: "project_charge"` і `cost`, повтор із `confirmCharge: true` списує кредити один раз; збереження під id іншого наявного проєкту (не відкритого й не того, що передано в `editing`) дає `409` з `code: "project_exists"`, повтор із `overwrite: true` замінює його, а попередня версія йде в кошик; з `baseRev` (ревізія з `GET /api/preset`) змінений відтоді файл дає `409` з `code: "project_stale"` (повтор із `overwrite: true` замінює, стара версія йде в кошик), у відповіді нова `rev` |
 | POST | `/api/projects/open` | зробити проєкт активним: `{ file }`; далі база, шари, набори кадрів і архів усіх маршрутів це активного проєкту (у публічному режимі) |
@@ -41,9 +41,9 @@
 | POST | `/api/projects/restore` | відновити видалений проєкт з кошика: `{ id: <id запису кошика>, confirmCharge? }`; для ліміту це новий проєкт (понад безкоштовні `402 project_charge`) |
 | GET | `/api/projects` | проєкти гаманця й квота (`free`, `used`, `extraCredits`, `needsCharge`, `exempt`), `storage` (`used`, `limit`, `exempt`: диск гаманця в байтах, `limit` 0 = без ліміту) |
 | GET | `/api/templates` | список шаблонів |
-| GET | `/api/templates/:id` | шаблон як пресет |
+| GET | `/api/templates/:id` | шаблон як пресет; немає такого шаблону — 404 |
 | GET | `/api/trait-packs` | список паків (`libraries/traits/`) |
-| GET | `/api/trait-packs/:id` | повний пак + summary |
+| GET | `/api/trait-packs/:id` | повний пак + summary; немає такого паку — 404 |
 | POST | `/api/trait-packs/save` | зберегти/створити пак у `libraries/traits/<id>.json` |
 | POST | `/api/trait-packs/export-from-preset` | експортувати трейти пресету в окремий пак |
 
@@ -91,11 +91,11 @@
 | Method | Path | Опис |
 |--------|------|------|
 | GET | `/api/sets` | список наборів у `out/` |
-| GET | `/api/set?dir=` | зображення набору + marks + light QA + `shelved` (кадри, прибрані з набору) + `lineage`: `derivedFrom` (`{ set, painted, count }`, коли набір створено гібридом «Скласти шари» поверх іншого набору; читається з `dna.json`) і `derived` (список наборів `-layers`, створених із цього) |
+| GET | `/api/set?dir=` | зображення набору + marks + light QA + `shelved` (кадри, прибрані з набору) + `lineage`: `derivedFrom` (`{ set, painted, count }`, коли набір створено гібридом «Скласти шари» поверх іншого набору; читається з `dna.json`) і `derived` (список наборів `-layers`, створених із цього); немає такого набору — 404 |
 | POST | `/api/set/delete` | `{ dir, edition }` — кадр видаляється назавжди (кошика для кадрів немає) |
 | POST | `/api/set/drop` | `{ dir, edition }` — прибрати кадр із набору, файл лишається у `versions/` |
 | GET | `/api/marks?dir=` | keep/redo marks |
-| POST | `/api/marks` | оновити marks (`dir` + `edition`/`mark` або `marks`) |
+| POST | `/api/marks` | оновити marks (`dir` + `edition`/`mark` або `marks`). Мітка лише `keep` чи `redo` (порожня знімає); інша мітка чи нецілий `edition` — 400, а в об'єкті `marks` такі записи відкидаються. Набору немає — 404 (тека не створюється) |
 | POST | `/api/qa/visibility-ack` | Підтвердження автора, що риси на кадрах набору не перевірено зором (метадані беруться з рецептів). Тіло: `dir` (набір), `ack` (типово `true`; `false` знімає підтвердження). Пише `visibility-ack.json` у теку набору, нічого не видаляє. Немає `dir` — 400, немає набору — 404 |
 | POST | `/api/qa/triage` | AI Auto-Triage & Smart Critic (`dir`, `mode`, `provider`, `autoApplyMarks`) |
 

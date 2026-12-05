@@ -153,14 +153,21 @@ export async function handleReviewRoutes(ctx) {
     const body = await readBody(req, 1024 * 1024);
     if (!body.dir) return send(res, 400, { error: "dir required" });
     const dir = safeSetName(body.dir);
+    // A mark belongs to an existing set: writing one must not create an empty set folder.
+    const setDir = join(P().out, dir);
+    if (!existsSync(setDir) || !statSync(setDir).isDirectory()) return send(res, 404, { error: "set not found" });
+    const MARKS = new Set(["keep", "redo"]);
     let marks = readMarks(dir);
-    if (body.marks && typeof body.marks === "object") {
-      marks = body.marks;
+    if (body.marks && typeof body.marks === "object" && !Array.isArray(body.marks)) {
+      // Only "<edition>": "keep" | "redo" is kept; anything else (old junk included) is dropped, not stored.
+      marks = Object.fromEntries(Object.entries(body.marks).filter(([k, v]) => /^\d+$/.test(k) && MARKS.has(v)));
     } else if (body.edition != null) {
       const key = String(body.edition);
+      if (!/^\d+$/.test(key)) return send(res, 400, { error: "edition must be a whole number" });
       const val = body.mark; // "keep" | "redo" | "" | null
       if (!val) delete marks[key];
-      else marks[key] = val === "keep" || val === "redo" ? val : String(val);
+      else if (MARKS.has(val)) marks[key] = val;
+      else return send(res, 400, { error: "mark must be keep, redo or empty" });
     } else {
       return send(res, 400, { error: "marks object or edition+mark required" });
     }

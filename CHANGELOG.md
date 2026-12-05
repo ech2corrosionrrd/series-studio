@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Виправлено (05.12.2026)
+- Відсутній набір, шаблон, пак рис чи пресет (`GET /api/set`, `/api/templates/:id`, `/api/trait-packs/:id`, `/api/preset`) тепер дає 404 замість 500 (у публічному режимі сервер більше не пише ці запити в лог як збій).
+- `POST /api/marks` пише мітки лише в наявний набір (раніше створював порожню теку, і в списку з'являвся «фантомний» набір) і зберігає лише `keep` / `redo`; тест `test/not-found-marks.test.mjs`.
+
 ### Моніторинг
 - Зовнішній монітор UptimeRobot (кожні 5 хв) для `lab.w3ir.io/health`, `lab.w3ir.io/login` і `studio.w3ir.io/` на додачу до `health.yml` у GitHub, розклад якого запізнюється; описано в `docs/DEPLOY.md`.
 - `docs/HOSTING.md` збігається з цим набором: `health.yml` перевіряє `lab.w3ir.io/health`, сторінки `studio.w3ir.io` (`/`, `/en/`, `/guide/`, неіснуючий шлях `404`, заголовки CSP) і `gen.w3ir.io/health`; UptimeRobot — `lab.w3ir.io/health`, `lab.w3ir.io/login` і `studio.w3ir.io/`.

@@ -704,7 +704,7 @@ function loadTraitPackById(id) {
       return { path, file: basename(path), pack, summary: summarizeTraitPack(pack, basename(path)) };
     }
   }
-  throw new Error(`trait pack not found: ${clean}`);
+  throw httpError(404, `trait pack not found: ${clean}`);
 }
 
 /** Short content hash of a preset file: the client sends it back as `baseRev` so a stale save is detected. */
@@ -719,7 +719,7 @@ function presetRev(path) {
 function loadPresetByFile(file) {
   const base = safeJsonName(file);
   const path = join(P().presets, base);
-  if (!existsSync(path)) throw new Error(`preset not found: ${base}`);
+  if (!existsSync(path)) throw httpError(404, `preset not found: ${base}`);
   return { path, file: base, preset: JSON.parse(readFileSync(path, "utf8")) };
 }
 
@@ -734,7 +734,7 @@ function loadTemplateById(id) {
       return { path, preset: JSON.parse(readFileSync(path, "utf8")) };
     }
   }
-  throw new Error(`template not found: ${clean}`);
+  throw httpError(404, `template not found: ${clean}`);
 }
 
 function makeArchive(preset) {
@@ -962,7 +962,7 @@ function syncGenesisForSet(setName) {
 function listSetImages(setName) {
   const dirName = safeSetName(setName);
   const dir = join(P().out, dirName);
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`set not found: ${dirName}`);
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw httpError(404, `set not found: ${dirName}`);
   const images = [];
   const vcounts = versionCounts(dir);
   for (const f of readdirSync(dir)) {
