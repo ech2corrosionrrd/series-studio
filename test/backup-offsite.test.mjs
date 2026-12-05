@@ -22,7 +22,17 @@ test("BACKUP_OFFSITE=0 stops before the upload and keeps the last cloud copy's s
   assert.ok(backup.indexOf('prune "$DEST/daily" 7') < skip, "the local snapshot is still saved and rotated");
 });
 
-test("the deploy snapshot does not go to the cloud; the 03:15 cron run does", () => {
-  assert.match(install, /^BACKUP_OFFSITE=0 "\$BASE\/backup\.sh"$/m);
+test("the deploy snapshot has its own folder: it never takes a daily slot and never goes to the cloud", () => {
+  const start = backup.indexOf('if [ "${BACKUP_MODE:-full}" = deploy ]; then');
+  assert.ok(start > 0, "deploy mode exists");
+  const block = backup.slice(start, backup.indexOf("\nfi", start));
+  assert.match(block, /\$DEST\/deploy\/\$STAMP/);
+  assert.match(block, /prune "\$DEST\/deploy" "\$\{BACKUP_DEPLOY_KEEP:-5\}"/);
+  assert.match(block, /note_status true full keep/);
+  assert.match(block, /exit 0/);
+  assert.ok(start < backup.indexOf('slot="$DEST/daily/$STAMP"'), "it leaves before the daily slot is made");
+  assert.match(install, /^BACKUP_MODE=deploy "\$BASE\/backup\.sh"$/m);
+  assert.match(install, /^VERIFY_DRILL_DIR=deploy "\$BASE\/verify-backup\.sh" drill$/m);
+  assert.match(readFileSync("deploy/series-lab/verify-backup.sh", "utf8"), /sub=\$\{VERIFY_DRILL_DIR:-daily\}/);
   assert.match(install, /^15 3 \* \* \* root \$BASE\/backup\.sh /m);
 });

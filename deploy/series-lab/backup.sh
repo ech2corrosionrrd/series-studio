@@ -7,7 +7,9 @@
 # under /opt/series-lab/backups/. Hourly exists because the ledger holds payments.
 # Offsite: set BACKUP_RCLONE_REMOTE and BACKUP_PASSPHRASE in backup.env.
 # Offsite retention: BACKUP_REMOTE_KEEP_DAYS (default 15, 0 = keep everything).
-# BACKUP_OFFSITE=0: a full local snapshot without the cloud copy (the deploy snapshot); the daily 03:15 run uploads.
+# BACKUP_OFFSITE=0: a full local snapshot without the cloud copy; the daily 03:15 run uploads.
+# BACKUP_MODE=deploy: the snapshot taken on every deploy. Its own folder backups/deploy/ (BACKUP_DEPLOY_KEEP, default 5),
+# so deploys never push the daily copies out of their 7 slots; never uploaded, no weekly copy.
 # Without those, snapshots stay on this server (same disk as the live db).
 set -euo pipefail
 
@@ -26,7 +28,7 @@ if [ -f "$ENV_FILE" ]; then
   set +a
 fi
 
-mkdir -p "$DEST/hourly" "$DEST/daily" "$DEST/weekly" "$BASE/logs"
+mkdir -p "$DEST/hourly" "$DEST/daily" "$DEST/weekly" "$DEST/deploy" "$BASE/logs"
 WORK=$(mktemp -d)
 note_status() {
   # Статус для адмін-панелі: файл у каталозі даних, який бачить контейнер (read-only для застосунку).
@@ -117,6 +119,18 @@ if [ -d "$DATA/users" ]; then
     --exclude='*/trash' \
     --exclude='*/.thumbs' \
     -cf - users | tar -C "$WORK/series-lab" -xf -
+fi
+
+if [ "${BACKUP_MODE:-full}" = deploy ]; then
+  dslot="$DEST/deploy/$STAMP"
+  mkdir -p "$dslot"
+  cp -a "$WORK/." "$dslot/"
+  chmod 700 "$DEST/deploy" "$dslot"
+  note "deploy snapshot $dslot (local only)"
+  prune "$DEST/deploy" "${BACKUP_DEPLOY_KEEP:-5}"
+  # «keep»: the flag and time of the last cloud copy stay as the 03:15 run left them
+  note_status true full keep
+  exit 0
 fi
 
 slot="$DEST/daily/$STAMP"

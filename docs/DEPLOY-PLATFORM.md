@@ -34,6 +34,7 @@
 |---|---|---|
 | щогодини, :05 | `BACKUP_MODE=hourly` — лише `users.db` (платежі й баланси) | 48 копій у `backups/hourly/` |
 | щодня 03:15 | повний знімок + хмарна копія, якщо ввімкнена | 7 у `backups/daily/` і 4 тижневі у `backups/weekly/` |
+| кожен деплой (`install-backup.sh`) | `BACKUP_MODE=deploy` — повний знімок лише на диску сервера, без хмари; одразу перевіряється `VERIFY_DRILL_DIR=deploy verify-backup.sh drill` | `BACKUP_DEPLOY_KEEP` (5) у `backups/deploy/`; добові копії не витісняє |
 | кожні 6 год | `verify-backup.sh fresh` — найновіша погодинна копія не старша за `VERIFY_MAX_AGE_HOURS` (3) | — |
 | кожні 6 год (:25) | `verify-backup.sh disk`: диск з даними заповнений менше ніж на `DISK_WARN_PCT` (80%); алерт у Telegram інакше. Потрібен, бо гаманці завантажують шари PNG і генерують картинки | — |
 | неділя 05:00 | `verify-backup.sh drill` — найновіша добова копія відкривається, `integrity_check` ок, є таблиці `users`, `payments`, `transactions`, `wallet_nonces` | — |

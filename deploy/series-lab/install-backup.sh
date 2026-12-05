@@ -21,7 +21,7 @@ VERIFY_SRC="$HERE/../../scripts/verify-backup.mjs"
 [ -f "$VERIFY_SRC" ] || { echo "verify-backup.mjs not found next to install-backup.sh"; exit 1; }
 
 install -d -o root -g root -m 755 "$BASE" "$BASE/logs"
-install -d -o root -g root -m 700 "$BASE/backups" "$BASE/backups/hourly" "$BASE/backups/daily" "$BASE/backups/weekly"
+install -d -o root -g root -m 700 "$BASE/backups" "$BASE/backups/hourly" "$BASE/backups/daily" "$BASE/backups/weekly" "$BASE/backups/deploy"
 install -o root -g root -m 755 "$HERE/backup.sh" "$BASE/backup.sh"
 install -o root -g root -m 755 "$HERE/verify-backup.sh" "$BASE/verify-backup.sh"
 install -o root -g root -m 644 "$MJS" "$BASE/backup-db.mjs"
@@ -80,7 +80,7 @@ REPORT
 chmod 644 /etc/cron.d/series-lab-report
 
 echo "cron installed: hourly ledger, 03:15 UTC full, freshness and disk every 6 h, offsite check 04:40, drill and cloud drill on Sundays"
-# the snapshot of a deploy stays on this disk; the cloud gets the daily 03:15 copy only
-BACKUP_OFFSITE=0 "$BASE/backup.sh"
+# the snapshot of a deploy goes to backups/deploy/ (not daily, not the cloud); the drill opens that very copy
+BACKUP_MODE=deploy "$BASE/backup.sh"
 BACKUP_MODE=hourly "$BASE/backup.sh"
-"$BASE/verify-backup.sh" drill
+VERIFY_DRILL_DIR=deploy "$BASE/verify-backup.sh" drill

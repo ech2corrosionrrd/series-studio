@@ -160,7 +160,7 @@ if [ "$MODE" = cloud ]; then
 fi
 
 case "$MODE" in
-  drill) sub=daily;  max=0 ;;
+  drill) sub=${VERIFY_DRILL_DIR:-daily}; max=0 ;; # deploy: install-backup.sh checks the snapshot it just took
   fresh) sub=hourly; max=${VERIFY_MAX_AGE_HOURS:-3} ;;
   *) echo "usage: $0 drill|fresh|disk|offsite|cloud"; exit 2 ;;
 esac
