@@ -750,7 +750,7 @@ function makeArchive(preset) {
     recipes,
   };
   const schema = validateArchive(archive);
-  if (!schema.ok) throw new Error(`archive invalid: ${schema.errors || "schema"}`);
+  if (!schema.ok) throw httpError(400, `archive invalid: ${schema.errors || "schema"}`);
   return { archive, dupes, traitKeys };
 }
 
@@ -1106,7 +1106,7 @@ function resolveGenerateSelection(archive, body, setName) {
     const marks = readMarks(setName);
     editions = filterRedoEditions(marks);
   } else {
-    throw new Error(`unknown mode: ${mode}`);
+    throw httpError(400, `unknown mode: ${mode}`);
   }
   // keep only editions that exist in archive
   editions = editions.filter((e) => byEdition.has(e));

@@ -32,7 +32,7 @@ export async function handleBaseRoutes(ctx) {
     const orig = basename(String(body.filename || "primary.png"));
     const ext = extname(orig).toLowerCase() || ".png";
     const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"]);
-    if (!allowed.has(ext)) throw new Error("image must be png/jpg/webp");
+    if (!allowed.has(ext)) throw httpError(400, "image must be png/jpg/webp");
     const role = String(body.role || "primary");
     let name;
     if (role === "primary") {
@@ -92,7 +92,7 @@ export async function handleBaseRoutes(ctx) {
     const file = basename(String(body.file || ""));
     if (!file) throw httpError(400, "file required");
     const src = join(P().input, file);
-    if (!existsSync(src)) throw new Error("file not found");
+    if (!existsSync(src)) throw httpError(404, "image not found");
     const ext = extname(file).toLowerCase() || ".png";
     const destName = "primary" + ext;
     if (file === destName) return send(res, 200, { ok: true, file: destName, path: `input/${destName}`, files: listBases() });
@@ -111,7 +111,7 @@ export async function handleBaseRoutes(ctx) {
     const file = basename(String(body.file || ""));
     if (!file || file.includes("..")) throw httpError(400, "bad file");
     const path = join(P().input, file);
-    if (!existsSync(path)) throw new Error("not found");
+    if (!existsSync(path)) throw httpError(404, "image not found");
     const trashed = toTrash([path], "base image deleted");
     return send(res, 200, { ok: true, trashId: trashed?.id ?? null, files: listBases() });
   }

@@ -247,7 +247,7 @@ export async function handleLayerRoutes(ctx) {
       return send(res, 400, { error: "layers directory must stay inside the project" });
     }
     if (!existsSync(layerDir)) {
-      return send(res, 400, { error: "layers directory not found" });
+      return send(res, 404, { error: "layers directory not found" });
     }
     // Перегляд одного кадру: складаємо одне видання в пам'яті, нічого не пишемо на диск.
     const previewing = body.preview !== undefined && body.preview !== null && body.preview !== "";
@@ -331,7 +331,7 @@ export async function handleLayerRoutes(ctx) {
     const baseName = body.base ? basename(String(body.base)) : base.file;
     const basePath = join(P().input, baseName);
     if (!existsSync(basePath)) {
-      return send(res, 400, { error: `base image not found: input/${baseName}` });
+      return send(res, 404, { error: `base image not found: input/${baseName}` });
     }
     // Base uploads allow JPEG/WebP; normalize to PNG before passing to decodePngRgba.
     const baseRaw = readFileSync(basePath);

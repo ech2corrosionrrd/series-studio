@@ -125,7 +125,7 @@ export async function handleKitRoutes(ctx) {
     const set = safeSetName(body.set);
     const setDir = join(P().out, set);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-      return send(res, 400, { error: `set not found: ${set}` });
+      return send(res, 404, { error: `set not found: ${set}` });
     }
     const locale = resolveLocale(req, body);
     const choice = deployChainChoice(body.chain, body.legacy === true);
