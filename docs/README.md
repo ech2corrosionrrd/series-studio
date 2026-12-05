@@ -81,4 +81,4 @@ npm run diff-seed:demo
 
 ## GitHub
 
-Репозиторій: `series-studio` · перевірка: GitHub CI (`.github/workflows/ci.yml`) + локальний `npm run ci` (`scripts/ci.mjs`, хук `pre-push`) · `health.yml` (staging), `deploy-site.yml` (Pages лендінг).
+Репозиторій: `series-studio` · перевірка: GitHub CI (`.github/workflows/ci.yml`) + локальний `npm run ci` (`scripts/ci.mjs`, хук `pre-push`) · `health.yml` (staging) і зовнішній UptimeRobot, `deploy-site.yml` (Pages лендінг).
