@@ -252,7 +252,8 @@ export async function checkSolOrders({ wallet, db = openDb(), env = process.env,
 function settleOrder(order, signature, ixIdx = 0, { db, notify }) {
   const txId = `sol:${signature}:${ixIdx}`;
   const legacyTxId = ixIdx === 0 ? `sol:${signature}` : null;
-  let pendingNotify = null;
+  // recordPayment can send two messages (payment, then the referral bonus): keep both, send after the commit.
+  const pendingNotify = [];
   const credited = tx(db, () => {
     if (legacyTxId) {
       const legacy = db.prepare("SELECT wallet_address, credits FROM payments WHERE tx_id = ?").get(legacyTxId);
@@ -265,7 +266,7 @@ function settleOrder(order, signature, ixIdx = 0, { db, notify }) {
     }
     const ok = recordPayment(txId, order.wallet_address, order.credits, order.price_usd, {
       db,
-      notify: notify ? (msg) => { pendingNotify = msg; } : undefined,
+      notify: notify ? (msg) => { pendingNotify.push(msg); } : undefined,
     });
     if (!ok) {
       const row = db.prepare("SELECT wallet_address, credits FROM payments WHERE tx_id = ?").get(txId);
@@ -274,7 +275,7 @@ function settleOrder(order, signature, ixIdx = 0, { db, notify }) {
     db.prepare("UPDATE sol_orders SET status = 'paid', signature = ?, paid_at = ? WHERE id = ? AND status = 'pending'").run(signature, nowIso(), order.id);
     return ok;
   });
-  if (credited && pendingNotify) notify?.(pendingNotify);
+  if (credited) for (const msg of pendingNotify) notify?.(msg);
   return credited;
 }
 
