@@ -402,7 +402,38 @@ export async function fillComposeOver(prefer = "") {
   }
 }
 
+function syncRunModeFromEngine() {
+  const eng = $("g-engine");
+  const mock = $("g-run-mock");
+  const work = $("g-run-work");
+  if (!eng || !mock || !work) return;
+  if (eng.value === "mock") mock.checked = true;
+  else work.checked = true;
+  const name = $("g-run-work-name");
+  if (name) {
+    const shown = eng.value === "mock" ? (eng.dataset.prevEngine || $("o-engine")?.value || "") : eng.value;
+    name.textContent = shown ? ` · ${shown}` : "";
+  }
+}
+
+function applyRunMode() {
+  const eng = $("g-engine");
+  if (!eng) return;
+  if ($("g-run-mock")?.checked) {
+    if (eng.value !== "mock") eng.dataset.prevEngine = eng.value;
+    eng.value = "mock";
+  } else {
+    const prev = eng.dataset.prevEngine || $("o-engine")?.value || "kontext";
+    eng.value = prev === "mock" ? ($("o-engine")?.value && $("o-engine").value !== "mock" ? $("o-engine").value : "kontext") : prev;
+  }
+  eng.dispatchEvent(new Event("change"));
+}
+
 export function setupRender() {
+  $("g-run-mock")?.addEventListener("change", applyRunMode);
+  $("g-run-work")?.addEventListener("change", applyRunMode);
+  $("g-engine")?.addEventListener("change", syncRunModeFromEngine);
+  syncRunModeFromEngine();
   setupLayersUpload();
   setupTraitsImport();
   fillComposeOver();

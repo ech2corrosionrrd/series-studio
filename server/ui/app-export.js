@@ -8,9 +8,9 @@ import { applyTips, getLocale, hasKey, t } from "./i18n.js";
 import { showToast } from "./app-account.js";
 import { $, api, showTab, state } from "./app.js";
 import { loadGalleryDir } from "./app-gallery.js";
-import { ctorUnsaved, saveCtorDraft, syncCtorFromOverview } from "./app-options.js";
+import { ctorUnsaved, paintSeriesMode, persistOverviewForNext, saveCtorDraft, syncCtorFromOverview } from "./app-options.js";
 import { escapeHtml } from "./app-overview.js";
-import { syncActiveSeries, updateJsonLink } from "./app-recipes.js";
+import { ensureRecipesBuilt, syncActiveSeries, updateJsonLink } from "./app-recipes.js";
 import { authorshipFromForm, provMessage } from "./app-versions.js";
 
 /* ---------- Export + workspace + checklist ---------- */
@@ -74,6 +74,17 @@ export function renderPath(activeTab) {
   go.hidden = false;
   go.textContent = t("path.next", { step: t(`nav.${next}`) });
   go.onclick = async () => {
+    if (activeTab === "home") {
+      try {
+        await persistOverviewForNext();
+      } catch (e) {
+        if ($("o-msg")) {
+          $("o-msg").textContent = e.message;
+          $("o-msg").className = "small err-msg";
+        }
+        return;
+      }
+    }
     if (activeTab === "ctor" && ctorUnsaved()) {
       try {
         await saveCtorDraft();
@@ -85,8 +96,17 @@ export function renderPath(activeTab) {
         return;
       }
     }
+    if (activeTab === "recipes") {
+      try {
+        await ensureRecipesBuilt();
+      } catch (e) {
+        showToast(e.message);
+        return;
+      }
+    }
     showTab(next);
   };
+  paintSeriesMode();
 }
 
 function fmtUsdLoose(n) {
@@ -242,6 +262,17 @@ export function setupPath() {
     try { localStorage.setItem("series-lab-beginner", box.checked ? "1" : "0"); } catch { /* ignore */ }
     const active = document.querySelector(".tab.on")?.id?.replace(/^tab-/, "") || "home";
     renderPath(active);
+    const projects = $("projects-card");
+    if (projects?.tagName === "DETAILS" && !box.checked) {
+      projects.dataset.painting = "1";
+      projects.open = true;
+      delete projects.dataset.painting;
+    }
+  });
+  $("projects-card")?.addEventListener("toggle", () => {
+    const projects = $("projects-card");
+    if (!projects || projects.dataset.painting) return;
+    projects.dataset.userOpen = projects.open ? "1" : "0";
   });
   renderPath(document.querySelector(".tab.on")?.id?.replace(/^tab-/, "") || "home");
 }

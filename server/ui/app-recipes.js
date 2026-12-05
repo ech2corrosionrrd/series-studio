@@ -225,6 +225,51 @@ export async function refreshWaves() {
   }
 }
 
+/** Build the free recipe archive for the series selected on this tab. */
+export async function buildCurrentArchive() {
+  const file = $("r-preset")?.value;
+  const data = await api("/api/build", { method: "POST", body: JSON.stringify({ file }) });
+  state.archiveOut = data.out;
+  const outFile = String(data.out || "").replace(/^out\//, "");
+  await loadArchives();
+  await loadRecipesArchive(outFile || null);
+  renderFacts();
+  renderSteps();
+  if ($("r-count")) $("r-count").textContent = t("recipes.built", { n: data.size, out: data.out });
+  const dup = $("r-dupes");
+  if (dup) {
+    if (data.duplicates?.length) {
+      dup.hidden = false;
+      dup.textContent = t("recipes.dupes", { n: data.duplicates.length });
+    } else {
+      dup.hidden = true;
+    }
+  }
+  if (data.rarity) renderRarity(data.rarity);
+  scheduleWorkspaceSave({ lastArchive: outFile });
+  return data;
+}
+
+/**
+ * "Next · Generate" and the beginner path button build the texts when the archive is missing or no longer matches the preset.
+ * Returns true when a build ran.
+ */
+export async function ensureRecipesBuilt() {
+  const file = $("r-preset")?.value;
+  if (!file) return false;
+  const have = state.archives?.some((a) => a.file === file);
+  if (have) {
+    try {
+      const sync = await api(`/api/archive/sync?file=${encodeURIComponent(file)}`);
+      if (sync.status === "match") return false;
+    } catch {
+      /* a missing or unreadable archive is rebuilt below */
+    }
+  }
+  await buildCurrentArchive();
+  return true;
+}
+
 export function setupRecipes() {
   $("r-preset")?.addEventListener("change", async () => {
     const file = $("r-preset").value;
@@ -253,26 +298,15 @@ export function setupRecipes() {
   });
   $("r-build")?.addEventListener("click", async () => {
     try {
-      const file = $("r-preset")?.value;
-      const data = await api("/api/build", { method: "POST", body: JSON.stringify({ file }) });
-      state.archiveOut = data.out;
-      const outFile = String(data.out || "").replace(/^out\//, "");
-      await loadArchives();
-      await loadRecipesArchive(outFile || null);
-      renderFacts();
-      renderSteps();
-      if ($("r-count")) $("r-count").textContent = t("recipes.built", { n: data.size, out: data.out });
-      const dup = $("r-dupes");
-      if (dup) {
-        if (data.duplicates?.length) {
-          dup.hidden = false;
-          dup.textContent = t("recipes.dupes", { n: data.duplicates.length });
-        } else {
-          dup.hidden = true;
-        }
-      }
-      if (data.rarity) renderRarity(data.rarity);
-      scheduleWorkspaceSave({ lastArchive: outFile });
+      await buildCurrentArchive();
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+  $("r-next")?.addEventListener("click", async () => {
+    try {
+      await ensureRecipesBuilt();
+      showTab("render");
     } catch (e) {
       showToast(e.message);
     }
