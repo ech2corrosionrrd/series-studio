@@ -245,5 +245,16 @@ curl -s -o /dev/null -w "$SERVICE_HOST via proxy /health: %{http_code}\n" -H "Ho
 if [ -n "${SMOKE_OTHER:-}" ]; then
   curl -s -o /dev/null -w "other site ${SMOKE_OTHER}: %{http_code}\n" -H "Host: ${SMOKE_OTHER%%/*}" "http://127.0.0.1/${SMOKE_OTHER#*/}"
 fi
+echo "==> 9. old images (series-lab only)"
+# Every deploy builds a new series-lab:<rev>; nothing removed them (≈ 1 GB per 8 images). Keep the newest
+# KEEP_IMAGES (5) for phase3-rollback.sh, never the one just deployed. Other projects' images and the shared
+# build cache are not touched. An image still used by a stopped container is refused by docker and stays.
+keep_images=${KEEP_IMAGES:-5}
+docker images series-lab --format '{{.CreatedAt}}\t{{.Tag}}' | sort -r | cut -f2 \
+  | tail -n +"$((keep_images + 1))" | while read -r tag; do
+  [ -n "$tag" ] && [ "$tag" != "$REV" ] && [ "$tag" != "<none>" ] || continue
+  docker rmi "series-lab:$tag" >/dev/null 2>&1 && echo "removed series-lab:$tag" || echo "kept series-lab:$tag (in use)"
+done
+
 echo "done — DNS: next → this server (proxied) in Cloudflare"
 echo "NOTE: the proxy block lives in the shared Caddyfile; keep a copy of it wherever that file is versioned."

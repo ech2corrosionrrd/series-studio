@@ -84,7 +84,8 @@ LAB_ENV_FILE=./.env SERIES_ALLOWED_WALLETS=0x…,So1… bash deploy/series-lab/u
 5. запускає контейнер `serieslab` (ліміт пам'яті 1024 МБ; перевірка здоров'я — `node`, не `wget`);
 6. додає блок `lab.w3ir.io` у reverse-proxy (`Caddyfile.staging`), перевіряє конфіг і перезавантажує Caddy; якщо перевірка не пройшла — повертає попередній Caddyfile. `SKIP_CADDY=1` лише друкує блок;
 7. ставить власний бекап (cron);
-8. перевіряє `next` через proxy (і, за бажанням, `SMOKE_OTHER=host/path` для іншого сайту за тим самим proxy).
+8. перевіряє `next` через proxy (і, за бажанням, `SMOKE_OTHER=host/path` для іншого сайту за тим самим proxy);
+9. видаляє старі образи `series-lab:<коміт>`, лишаючи `KEEP_IMAGES` (5) найновіших для повернення попереднього образу і ніколи не чіпаючи щойно задеплоєний. Образи інших проєктів і спільний кеш збирання Docker не чіпає.
 
 Повторний запуск оновлює образ і конфіг; **дані не чіпає**. Відкат: `ssh user@<vps-host> bash /tmp/series-lab-phase3-rollback.sh` (зупиняє контейнер і повертає Caddyfile; `PURGE=1` — ще й видаляє `/opt/series-lab`). Чистий аркуш (порожній леджер, свій `lab.env`): `CONFIRM=yes bash /tmp/series-lab-reset-staging.sh` — торкається лише `/opt/series-lab`.
 
