@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
@@ -146,4 +146,13 @@ test("syncGenesisMints: nothing new and RPC failure", async () => {
   const r = await holders.syncGenesisMints({ fetchImpl: down, rpcUrl: "https://rpc.test" });
   assert.equal(r.success, false);
   assert.match(r.error, /getSignaturesForAddress/);
+});
+
+test("genesisMintSet: a rewrite with the same mtime is still read (the cache also checks the size)", () => {
+  writeMints([MINT_A]);
+  const t = statSync(process.env.GENESIS_MINTS_FILE).mtime;
+  assert.deepEqual([...holders.genesisMintSet()], [MINT_A]);
+  writeMints([MINT_A, MINT_B]);
+  utimesSync(process.env.GENESIS_MINTS_FILE, t, t); // two writes in the same millisecond
+  assert.deepEqual([...holders.genesisMintSet()].sort(), [MINT_A, MINT_B].sort());
 });
