@@ -129,6 +129,7 @@ export default {
   "home.start": "Start series · base →",
   "home.spin": "Spin-off",
   "home.spin.done": "Spin-off {file}. Upload a new base image — traits and the template stay, the seed is new.",
+  "home.next.idChanged": "The ID is now \"{id}\", but the series \"{open}\" is open in the editor. Click \"Start series · base →\" to create a new one, or put the ID back.",
   "home.next": "Next · Base →",
   "home.msg.saved": "Saved",
   "home.start.fresh": "The new series started from neutral settings: pick the prompt and traits in \"3 · Constructor\" (a template or your own). To build on another series, press \"Spin-off\".",
