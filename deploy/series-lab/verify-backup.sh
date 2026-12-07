@@ -146,7 +146,17 @@ if [ "$MODE" = cloud ]; then
   done
   [ -n "$got" ] || { alert "cloud: cannot download $name from $remote"; exit 1; }
   mkdir "$tmp/open"
-  if ! BACKUP_PASSPHRASE="$BACKUP_PASSPHRASE" openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$tmp/$name" 2>/dev/null | tar -C "$tmp/open" -xzf - 2>/dev/null; then
+  # backup.sh encrypts with -iter 200000 (since 2026-12-04); copies made before that used
+  # openssl's default count, so fall back to it while such copies are still in the bucket
+  opened=""
+  for iter in "-iter 200000" ""; do
+    rm -rf "$tmp/open"; mkdir "$tmp/open"
+    # shellcheck disable=SC2086
+    if openssl enc -d -aes-256-cbc -pbkdf2 $iter -pass env:BACKUP_PASSPHRASE -in "$tmp/$name" 2>/dev/null | tar -C "$tmp/open" -xzf - 2>/dev/null; then
+      opened=1; break
+    fi
+  done
+  if [ -z "$opened" ]; then
     alert "cloud: $name does not decrypt with the current BACKUP_PASSPHRASE"
     exit 1
   fi

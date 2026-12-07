@@ -77,7 +77,7 @@ echo "== 3/4 upload + round-trip"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 NAME=probe-$(date -u +%Y%m%d-%H%M).tar.gz.enc
 export PASS
-tar -C "$SNAP" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -out "$TMP/$NAME"
+tar -C "$SNAP" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:PASS -out "$TMP/$NAME"
 "$RCLONE" copy "$TMP/$NAME" "$REMOTE:$BUCKET/" --retries 3
 mkdir "$TMP/back"
 # copyto, not copy (Hetzner answers 403 to copy's directory probe of a single file); a just-written
@@ -88,7 +88,7 @@ for _ in 1 2 3 4 5 6; do
 done
 [ -f "$TMP/back/$NAME" ] || die "copy cannot be read back from the cloud"
 mkdir "$TMP/open"
-openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in "$TMP/back/$NAME" | tar -C "$TMP/open" -xzf -
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PASS -in "$TMP/back/$NAME" | tar -C "$TMP/open" -xzf -
 [ -s "$TMP/open/series-lab/users.db" ] || [ -s "$TMP/open/users.db" ] || die "round-trip failed: users.db not found after decrypt"
 echo "   round-trip ok"
 "$RCLONE" deletefile "$REMOTE:$BUCKET/$NAME" >/dev/null 2>&1 || true   # the probe is not a backup: do not leave it in the bucket

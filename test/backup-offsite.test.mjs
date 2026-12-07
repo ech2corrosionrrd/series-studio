@@ -36,3 +36,16 @@ test("the deploy snapshot has its own folder: it never takes a daily slot and ne
   assert.match(readFileSync("deploy/series-lab/verify-backup.sh", "utf8"), /sub=\$\{VERIFY_DRILL_DIR:-daily\}/);
   assert.match(install, /^15 3 \* \* \* root \$BASE\/backup\.sh /m);
 });
+
+// 06.12.2026: backup.sh encrypted with -iter 200000 while the cloud drill decrypted with openssl's default count,
+// so the weekly check reported "does not decrypt". Every decrypt must use the same count as the encrypt.
+test("cloud copies are decrypted with the same PBKDF2 iteration count they were encrypted with", () => {
+  const verify = readFileSync("deploy/series-lab/verify-backup.sh", "utf8");
+  const setup = readFileSync("deploy/series-lab/setup-offsite.sh", "utf8");
+  const docs = readFileSync("docs/DEPLOY-PLATFORM.md", "utf8");
+  assert.match(backup, /openssl enc -aes-256-cbc -pbkdf2 -iter 200000 /);
+  assert.match(verify, /for iter in "-iter 200000" ""; do/);
+  assert.match(verify, /openssl enc -d -aes-256-cbc -pbkdf2 \$iter /);
+  for (const line of setup.split("\n").filter((l) => /openssl enc/.test(l))) assert.match(line, /-iter 200000/);
+  assert.match(docs, /openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE/);
+});
