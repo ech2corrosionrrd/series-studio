@@ -41,7 +41,7 @@ export const DOC_PAGES = [
         { h2: "Зерно і гроші" },
         { ul: [
           "Те саме зерно дає тих самих персонажів. Міняйте його лише на початку: після відбору номери перестануть збігатися з картинками.",
-          "Етапи без генерації кредитів не списують. Платний двигун списує лише коли ви натискаєте «Згенерувати».",
+          "Етапи 1–4 і відбір «Швидка евристика» кредитів не списують. Платять «Згенерувати» з платним двигуном, «Скласти шари», зір моделі у Відборі, ZIP і набори деплою та маркету. Ціна видна біля кнопки.",
           "Двигун mock малює кольорові заглушки без ключів. Так проходять увесь шлях, перш ніж витрачати гроші.",
           "Сила референсу типово 0.45: нижче — вільніше від базової картинки, вище — ближче до неї.",
         ] },
@@ -83,7 +83,7 @@ export const DOC_PAGES = [
         { h2: "Seed and money" },
         { ul: [
           "The same seed produces the same characters. Change it only at the start: after review, edition numbers will no longer match the pictures.",
-          "Stages that do not generate do not spend credits. A paid engine charges only when you press Generate.",
+          "Stages 1–4 and Fast Heuristics review do not spend credits. Generate with a paid engine, Compose layers, model vision in Review, the ZIP, and the deploy and marketplace kits do. The price is shown next to the button.",
           "The mock engine draws coloured stand-ins and needs no keys. Walk the whole path before you spend money.",
           "Reference strength defaults to 0.45: lower wanders further from the base image, higher stays closer to it.",
         ] },

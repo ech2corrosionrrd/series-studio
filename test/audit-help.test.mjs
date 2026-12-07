@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { auditHelp, loadInputs, SEARCH_QUERIES } from "../scripts/audit-help.mjs";
+import { DOC_PAGES } from "../scripts/site-pages.mjs";
 import { helpMatches } from "../server/ui/help-search.js";
 
 test("Довідка проходить аудит", async () => {
@@ -60,6 +61,18 @@ test("Довідка не називає безкоштовним етап, що
     assert.ok(credits > 0, `${stage} has a price by default`);
     for (const set of free) assert.ok(!set.has(tab), `stage ${tab} (${stage}, ${credits} cr) is not listed as free`);
   }
+  assert.match(uk["help.zero.desc"], /складання шарів/);
+  assert.match(en["help.zero.desc"], /composing layers/);
+  assert.doesNotMatch(uk["help.zero.li1"], /складання шарів обходяться без/);
+  assert.doesNotMatch(en["help.zero.li1"], /composing layers make no paid/);
+  assert.match(uk["help.zero.li1"], /етапі 5/);
+  assert.match(en["help.zero.li1"], /stage 5/);
+  const stages = DOC_PAGES.find((p) => p.slug === "stages");
+  const bullet = (lang) => stages[lang].blocks.find((b) => Array.isArray(b.ul)).ul.join("\n");
+  assert.match(bullet("uk"), /Скласти шари/);
+  assert.doesNotMatch(bullet("uk"), /списує лише коли/);
+  assert.match(bullet("en"), /Compose layers/);
+  assert.doesNotMatch(bullet("en"), /charges only when you press Generate/);
 });
 
 test("Швидкий старт на mock називає єдину плату проходу: ZIP", async () => {

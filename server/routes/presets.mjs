@@ -116,7 +116,7 @@ export async function handlePresetRoutes(ctx) {
     const checked = checkPreset(preset);
     if (!checked.ok) return send(res, 400, { ok: false, errors: checked.errors });
     const id = String(preset.id || "").replace(/[^a-zA-Z0-9._-]/g, "-");
-    if (!id) throw new Error("preset.id required");
+    if (!id) throw httpError(400, "preset.id required");
     mkdirSync(P().presets, { recursive: true });
     // strip UI-only meta if saving as real preset (keep _meta optional)
     const outName = `${id}.json`;

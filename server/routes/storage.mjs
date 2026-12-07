@@ -34,7 +34,7 @@ export async function handleStorageRoutes(ctx) {
     if (!dir) return send(res, 400, { error: "dir required" });
     const setDir = join(P().out, dir);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-      return send(res, 400, { error: `set not found: ${dir}` });
+      return send(res, 404, { error: `set not found: ${dir}` });
     }
     const est = await estimateIrysUpload({ dir: setDir });
     const solUsd = Math.max(SOL_USD_FLOOR, Number(process.env.DEPLOY_SOL_USD || 0) || 0);

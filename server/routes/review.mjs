@@ -23,7 +23,7 @@ export async function handleReviewRoutes(ctx) {
   if (pathname === "/api/similarity" && req.method === "GET") {
     const dirName = safeSetName(url.searchParams.get("dir") || "");
     const setDir = join(P().out, dirName);
-    if (!existsSync(setDir)) return send(res, 400, { error: "set not found" });
+    if (!existsSync(setDir) || !statSync(setDir).isDirectory()) return send(res, 404, { error: "set not found" });
     const base = await primaryBasePng();
     if (!base.exists) return send(res, 400, { error: "No base image found to analyze" });
     if (!base.buf) return send(res, 200, { ok: true, method: SIMILARITY_METHOD, offline: true, editions: [], baseUnusable: true });
@@ -59,7 +59,7 @@ export async function handleReviewRoutes(ctx) {
   if (pathname === "/api/quality" && req.method === "GET") {
     const dirName = safeSetName(url.searchParams.get("dir") || "");
     const setDir = join(P().out, dirName);
-    if (!dirName || !existsSync(setDir) || !statSync(setDir).isDirectory()) return send(res, 400, { error: "set not found" });
+    if (!dirName || !existsSync(setDir) || !statSync(setDir).isDirectory()) return send(res, 404, { error: "set not found" });
     const base = await primaryBasePng();
     // `Accept: text/event-stream`: `start`, `progress` for every frame, then `done` (the report) or `stopped`; closing the connection (Stop) ends the walk.
     const stream = String(req.headers.accept || "").includes("text/event-stream");
@@ -146,7 +146,10 @@ export async function handleReviewRoutes(ctx) {
   if (pathname === "/api/marks" && req.method === "GET") {
     const dir = url.searchParams.get("dir");
     if (!dir) return send(res, 400, { error: "dir required" });
-    return send(res, 200, { dir: safeSetName(dir), marks: readMarks(dir) });
+    const name = safeSetName(dir);
+    const setDir = join(P().out, name);
+    if (!existsSync(setDir) || !statSync(setDir).isDirectory()) return send(res, 404, { error: "set not found" });
+    return send(res, 200, { dir: name, marks: readMarks(name) });
   }
 
   if (pathname === "/api/marks" && req.method === "POST") {
@@ -197,7 +200,7 @@ export async function handleReviewRoutes(ctx) {
     if (!dir) return send(res, 400, { error: "dir required" });
     const setDir = join(P().out, dir);
     if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-      return send(res, 400, { error: `set directory not found: ${dir}` });
+      return send(res, 404, { error: `set directory not found: ${dir}` });
     }
 
     const { images } = listSetImages(dir);
